@@ -149,10 +149,11 @@ struct Transition {
 	operations: Vec<RegisterOperation>,
 }
 
-/// Compared to the paper, we factor out the left hand side of a register operation.
-#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
+/// Compared to the paper, we factor out the source and destination of a register operation.
+#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 struct RegisterOperation {
 	destination: usize,
+	source: usize,
 	action: RegisterAction,
 }
 
@@ -161,17 +162,16 @@ struct RegisterOperation {
 /// - "**set**" register to `Current` or `Nil`.
 ///   Used for single value tags;
 ///   not relevant since we treat every tag/capture as (possibly) multi-valued.
-/// - "**copy**" from register `source`.
-/// - copy from register `source` and "**append**" `history`.
+/// - "**copy**" from [`RegisterOperation::source`].
+/// - copy from [`RegisterOperation::source`] and "**append**" `history`.
 ///   Used for multi-value tags.
-#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 enum RegisterAction {
-	CopyFrom {
-		source: usize,
-	},
+	CopyFrom,
 	Append {
-		source: usize,
-		history: Vec<SymbolicPosition>,
+		/// Number of `Current` positions in the symbolic history.
+		/// `Nil` positions have no runtime effect, so they need not be stored here.
+		current_positions: usize,
 	},
 }
 
@@ -420,20 +420,12 @@ impl Tdfa {
 		_tag_for_register: &BTreeMap<usize, CaptureTag>,
 	) {
 		for o in ops.iter() {
-			match &o.action {
-				RegisterAction::CopyFrom { source } => {
-					registers[o.destination] = registers[*source];
-				},
-				RegisterAction::Append { source, history } => {
-					registers[o.destination] = registers[*source];
-					for &symbolic in history.iter() {
-						if symbolic == SymbolicPosition::Current {
-							let node: NonZero<usize> =
-								prefix_tree.add_node(registers[o.destination], pos);
-							registers[o.destination] = Some(node);
-						}
-					}
-				},
+			registers[o.destination] = registers[o.source];
+			if let RegisterAction::Append { current_positions } = o.action {
+				for _ in 0..current_positions {
+					let node: NonZero<usize> = prefix_tree.add_node(registers[o.destination], pos);
+					registers[o.destination] = Some(node);
+				}
 			}
 		}
 	}
@@ -524,7 +516,7 @@ impl Tdfa {
 			// (borrow checker will complain without the `.clone()`.
 			let kernel: Kernel = dfa.states[i].kernel.clone();
 
-			let mut register_action_tag: BTreeMap<(CaptureTag, RegisterAction), usize> =
+			let mut register_action_tag: BTreeMap<(CaptureTag, usize, RegisterAction), usize> =
 				BTreeMap::new();
 			for (interval, next) in kernel.step_on_intervals(nfa).iter() {
 				let next: Vec<(Configuration, Vec<(CaptureTag, SymbolicPosition)>)> =
@@ -659,7 +651,8 @@ impl Tdfa {
 				.iter()
 				.map(|(&source, &destination)| RegisterOperation {
 					destination,
-					action: RegisterAction::CopyFrom { source },
+					source,
+					action: RegisterAction::CopyFrom,
 				}),
 		);
 		Self::topological_sort(ops)
@@ -669,19 +662,11 @@ impl Tdfa {
 	fn topological_sort(mut ops: Vec<RegisterOperation>) -> Option<Vec<RegisterOperation>> {
 		let mut in_degree_register: BTreeMap<usize, usize> = BTreeMap::new();
 		for o in ops.iter() {
-			match &o.action {
-				RegisterAction::CopyFrom { source } | RegisterAction::Append { source, .. } => {
-					in_degree_register.insert(*source, 0);
-					in_degree_register.insert(o.destination, 0);
-				},
-			}
+			in_degree_register.insert(o.source, 0);
+			in_degree_register.insert(o.destination, 0);
 		}
 		for o in ops.iter() {
-			match &o.action {
-				RegisterAction::CopyFrom { source } | RegisterAction::Append { source, .. } => {
-					*in_degree_register.get_mut(source).unwrap() += 1;
-				},
-			}
+			*in_degree_register.get_mut(&o.source).unwrap() += 1;
 		}
 
 		let mut new_ops: Vec<RegisterOperation> = Vec::new();
@@ -692,12 +677,7 @@ impl Tdfa {
 			let mut anything_added: bool = false;
 			for o in ops.drain(..) {
 				if in_degree_register[&o.destination] == 0 {
-					match &o.action {
-						RegisterAction::CopyFrom { source }
-						| RegisterAction::Append { source, .. } => {
-							*in_degree_register.get_mut(source).unwrap() += 1;
-						},
-					}
+					*in_degree_register.get_mut(&o.source).unwrap() += 1;
 					new_ops.push(o);
 					anything_added = true;
 				} else {
@@ -707,13 +687,8 @@ impl Tdfa {
 			std::mem::swap(&mut ops, &mut tmp_ops);
 			if !anything_added {
 				for o in ops.iter() {
-					match &o.action {
-						RegisterAction::CopyFrom { source }
-						| RegisterAction::Append { source, .. } => {
-							if *source != o.destination {
-								nontrivial_cycle = true;
-							}
-						},
+					if o.source != o.destination {
+						nontrivial_cycle = true;
 					}
 				}
 				new_ops.extend(ops.drain(..));
@@ -804,7 +779,7 @@ impl Tdfa {
 	fn transition_operations(
 		&mut self,
 		configurations: Vec<(Configuration, Vec<(CaptureTag, SymbolicPosition)>)>,
-		register_action_tag: &mut BTreeMap<(CaptureTag, RegisterAction), usize>,
+		register_action_tag: &mut BTreeMap<(CaptureTag, usize, RegisterAction), usize>,
 	) -> (
 		Vec<(Configuration, Vec<(CaptureTag, SymbolicPosition)>)>,
 		Vec<RegisterOperation>,
@@ -819,17 +794,19 @@ impl Tdfa {
 				if history.is_empty() {
 					continue;
 				}
-				let action: RegisterAction =
-					Self::operation_rhs(&config.register_for_tag, history, tag_idx);
+				let source: usize = config.register_for_tag[tag_idx];
+				let action: RegisterAction = Self::operation_rhs(history);
+				// A destination can only be reused for the same source and action.
 				let target: usize = *register_action_tag
-					.entry((tag.clone(), action.clone()))
-					.or_insert_with_key(|(_, _)| {
+					.entry((tag.clone(), source, action))
+					.or_insert_with_key(|_| {
 						let r: usize = self.number_of_registers;
 						self.number_of_registers += 1;
 						r
 					});
 				ops.insert(RegisterOperation {
 					destination: target,
+					source,
 					action,
 				});
 				config.register_for_tag[tag_idx] = target;
@@ -851,14 +828,13 @@ impl Tdfa {
 		for (tag_idx, tag) in self.tags.iter().enumerate() {
 			let history: Vec<SymbolicPosition> = Self::filter_history_for_tag(history, tag);
 			let action: RegisterAction = if history.is_empty() {
-				RegisterAction::CopyFrom {
-					source: registers[tag_idx],
-				}
+				RegisterAction::CopyFrom
 			} else {
-				Self::operation_rhs(registers, history, tag_idx)
+				Self::operation_rhs(history)
 			};
 			ops.push(RegisterOperation {
 				destination: self.tags.len() + tag_idx,
+				source: registers[tag_idx],
 				action,
 			});
 		}
@@ -867,14 +843,12 @@ impl Tdfa {
 	}
 
 	/// Algorithm 3 in the [paper][tdfa].
-	fn operation_rhs(
-		registers: &[usize],
-		history: Vec<SymbolicPosition>,
-		tag_idx: usize,
-	) -> RegisterAction {
+	fn operation_rhs(history: Vec<SymbolicPosition>) -> RegisterAction {
 		RegisterAction::Append {
-			source: registers[tag_idx],
-			history,
+			current_positions: history
+				.iter()
+				.filter(|&&pos| pos == SymbolicPosition::Current)
+				.count(),
 		}
 	}
 
