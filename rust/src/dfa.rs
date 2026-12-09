@@ -8,7 +8,6 @@ mod flattened;
 #[cfg(test)]
 mod test;
 
-use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::btree_map::Entry;
@@ -49,8 +48,6 @@ pub struct Tdfa {
 	/// register bijection check against the candidates in the matching bucket.
 	kernels_by_states: FxHashMap<Vec<NfaIdx>, Vec<usize>>,
 	pub tags: Vec<CaptureTag>,
-	/// Bijection between indices of start/end capture pair tags.
-	tag_pairs: Vec<usize>,
 	/// During construction, this is the "current" count;
 	/// after construction, this is the "total required".
 	/// The first `tags.len()` are initial registers for the corresponding tags.
@@ -66,6 +63,9 @@ pub struct TdfaExecution {
 	pub captures: Vec<MatchedCapture>,
 	registers: Vec<Option<NonZero<usize>>>,
 	prefix_tree: PrefixTree,
+	// Reused scratch for replaying the winning path in (byte offset, closure ordinal) order.
+	events: Vec<(usize, usize, usize)>, // (offset, ordinal, tag index)
+	open_captures: Vec<usize>,
 	num_tags: usize,
 }
 
@@ -150,7 +150,7 @@ struct Transition {
 }
 
 /// Compared to the paper, we factor out the source and destination of a register operation.
-#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
 struct RegisterOperation {
 	destination: usize,
 	source: usize,
@@ -165,14 +165,12 @@ struct RegisterOperation {
 /// - "**copy**" from [`RegisterOperation::source`].
 /// - copy from [`RegisterOperation::source`] and "**append**" `history`.
 ///   Used for multi-value tags.
-#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
 enum RegisterAction {
 	CopyFrom,
-	Append {
-		/// Number of `Current` positions in the symbolic history.
-		/// `Nil` positions have no runtime effect, so they need not be stored here.
-		current_positions: usize,
-	},
+	/// Indices in the full tag path, not just this tag's history. These preserve the
+	/// relative order of events for different tags at the same lexeme position.
+	Append(Arc<[usize]>),
 }
 
 #[derive(Debug, Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -190,6 +188,7 @@ struct PrefixTree {
 struct PrefixTreeNode {
 	maybe_predecessor: Option<NonZero<usize>>,
 	lexeme_position: usize,
+	ordinal: usize,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -205,7 +204,6 @@ impl Tdfa {
 		kernels: FxHashMap::with_hasher(FxBuildHasher),
 		kernels_by_states: FxHashMap::with_hasher(FxBuildHasher),
 		tags: Vec::new(),
-		tag_pairs: Vec::new(),
 		number_of_registers: 0,
 	};
 
@@ -232,6 +230,8 @@ impl Tdfa {
 	/// 1. left to right w.r.t. the input,
 	/// 2. top-down w.r.t the regex
 	///    (i.e. left to right w.r.t. the regex pattern; parent before children).
+	///
+	/// See [`LogEvent::all_matches`] for more details.
 	///
 	/// `last_was_delimited` should be the "previous" character in the input,
 	/// or newline (`'\n'`) if at the very start of input.
@@ -285,6 +285,8 @@ impl Tdfa {
 	/// 1. left-to-right (lexicographically with respect to the input),
 	/// 2. top-down; parent captures first
 	///    (lexicographically with respect to the regex pattern).
+	///
+	/// See [`LogEvent::all_matches`] for more details.
 	pub fn execute_with_captures(
 		&self,
 		input: &str,
@@ -333,64 +335,50 @@ impl Tdfa {
 			&self.states[current_state].tag_for_register,
 		);
 
-		for (open, close) in self
-			.tag_pairs
-			.iter()
-			.copied()
-			.enumerate()
-			// Skip close tags.
-			.step_by(2)
-		{
-			let tag: &CaptureTag = &self.tags[open];
+		// Registers hold histories per tag, not per occurrence. At a repetition boundary
+		// both parents can contain an empty child; only the winning path's tag order
+		// tells us which parent was open. Register execution order is not path order.
+		let events = &mut execution_data.events;
+		for tag_idx in 0..self.tags.len() {
+			let mut head = registers[self.tags.len() + tag_idx];
+			while let Some(index) = head {
+				let node = &prefix_tree[index];
+				events.push((node.lexeme_position, node.ordinal, tag_idx));
+				head = node.maybe_predecessor;
+			}
+		}
+		events.sort_unstable();
 
-			assert_ne!(tag.capture_id, 0);
-
-			assert!(self.tags[close].is_close);
-			assert_eq!(self.tags[close].capture_id, tag.capture_id);
-
-			let capture: &RuleInfo = &rule[tag.capture_id];
-
-			let mut maybe_open: Option<NonZero<usize>> = registers[self.tags.len() + open];
-			let mut maybe_close: Option<NonZero<usize>> = registers[self.tags.len() + close];
-
-			while let Some(open_node) = maybe_open {
-				let close_node: NonZero<usize> = maybe_close.unwrap();
-
-				let start: usize = prefix_tree[open_node].lexeme_position;
-				let end: usize = prefix_tree[close_node].lexeme_position;
+		let stack = &mut execution_data.open_captures;
+		for &(pos, _, tag_idx) in events.iter() {
+			let tag = &self.tags[tag_idx];
+			if tag.is_close {
+				let i = stack.pop().expect("close tag without an open capture");
+				debug_assert_eq!(captures[i].capture_id.get(), tag.capture_id);
+				debug_assert_eq!(captures[i].maybe_encoding_idx, tag.maybe_encoding_idx);
+				captures[i].range.end = pos;
+			} else {
+				let capture: &RuleInfo = &rule[tag.capture_id];
+				let parent_id = NonZero::new(capture.parent_id);
+				debug_assert_eq!(parent_id, stack.last().map(|&i| captures[i].capture_id));
+				// Index 0 is reserved for the implicit root in the parser's match list.
+				let parent_index = stack.last().map_or(0, |&i| i + 1);
+				stack.push(captures.len());
 				captures.push(MatchedCapture {
 					rule_idx,
-					// `NonZero`; see the corresponding note in `MatchedCapture`.
 					capture_id: NonZero::new(tag.capture_id).unwrap(),
 					maybe_encoding_idx: tag.maybe_encoding_idx,
-					parent_id: NonZero::new(capture.parent_id),
-					parent_index: usize::MAX,
+					parent_id,
+					parent_index,
 					is_leaf: capture.is_leaf(),
-					range: Range { start, end },
+					range: Range {
+						start: pos,
+						end: pos,
+					},
 				});
-				maybe_open = prefix_tree[open_node].maybe_predecessor;
-				maybe_close = prefix_tree[close_node].maybe_predecessor;
 			}
 		}
-		captures
-			.sort_unstable_by_key(|cap| (cap.range.start, cap.capture_id, Reverse(cap.range.end)));
-		for i in 0..captures.len() {
-			if let Some(parent_id) = captures[i].parent_id {
-				// Linear scan (backwards) since it should usually be small.
-				for j in (0..i).rev() {
-					if (captures[j].capture_id == parent_id)
-						&& (captures[i].range.end <= captures[j].range.end)
-					{
-						assert!(captures[j].range.start <= captures[i].range.start);
-						captures[i].parent_index = 1 + j;
-						break;
-					}
-				}
-				assert_ne!(captures[i].parent_index, usize::MAX);
-			} else {
-				captures[i].parent_index = 0;
-			}
-		}
+		debug_assert!(stack.is_empty());
 		true
 	}
 
@@ -420,25 +408,20 @@ impl Tdfa {
 		_tag_for_register: &BTreeMap<usize, CaptureTag>,
 	) {
 		for o in ops.iter() {
-			registers[o.destination] = registers[o.source];
-			if let RegisterAction::Append { current_positions } = o.action {
-				for _ in 0..current_positions {
-					let node: NonZero<usize> = prefix_tree.add_node(registers[o.destination], pos);
-					registers[o.destination] = Some(node);
+			let mut head = registers[o.source];
+			if let RegisterAction::Append(ordinals) = &o.action {
+				for &ordinal in ordinals.iter() {
+					head = Some(prefix_tree.add_node(head, pos, ordinal));
 				}
 			}
+			registers[o.destination] = head;
 		}
 	}
 }
 
 impl Tdfa {
 	pub fn execution_data(&self) -> TdfaExecution {
-		TdfaExecution {
-			captures: Vec::new(),
-			registers: vec![None; self.number_of_registers],
-			prefix_tree: PrefixTree::new(),
-			num_tags: self.tags.len(),
-		}
+		TdfaExecution::new(self.number_of_registers, self.tags.len())
 	}
 }
 
@@ -474,14 +457,11 @@ impl Tdfa {
 			Vec::new()
 		};
 		assert_eq!(tags.len() % 2, 0);
-		let mut tag_pairs: Vec<usize> = Vec::with_capacity(tags.len());
-		// XXX: use array_chunks when stable.
-		for (i, chunk) in tags.chunks_exact(2).enumerate() {
+		for chunk in tags.chunks_exact(2) {
 			assert_eq!(chunk[0].rule_idx, chunk[1].rule_idx);
 			assert_eq!(chunk[0].capture_id, chunk[1].capture_id);
 			assert_eq!(chunk[0].maybe_encoding_idx, chunk[1].maybe_encoding_idx);
-			tag_pairs.push((i * 2) + 1);
-			tag_pairs.push(i * 2);
+			assert!(!chunk[0].is_close && chunk[1].is_close);
 		}
 
 		let mut dfa: Self = Self {
@@ -489,7 +469,6 @@ impl Tdfa {
 			kernels: FxHashMap::with_hasher(FxBuildHasher),
 			kernels_by_states: FxHashMap::with_hasher(FxBuildHasher),
 			tags,
-			tag_pairs,
 			number_of_registers: 2 * nfa.tags().len(),
 		};
 
@@ -789,16 +768,13 @@ impl Tdfa {
 		let mut ops: BTreeSet<RegisterOperation> = BTreeSet::new();
 
 		for (mut config, inherited) in configurations.into_iter() {
-			for (tag_idx, tag) in self.tags.iter().enumerate() {
-				let history: Vec<SymbolicPosition> = Self::filter_history_for_tag(&inherited, tag);
-				if history.is_empty() {
-					continue;
-				}
+			for (tag_idx, ordinals) in self.ordinals_by_tag(&inherited) {
+				let tag = self.tags[tag_idx];
 				let source: usize = config.register_for_tag[tag_idx];
-				let action: RegisterAction = Self::operation_rhs(history);
+				let action = RegisterAction::Append(ordinals.into());
 				// A destination can only be reused for the same source and action.
 				let target: usize = *register_action_tag
-					.entry((tag.clone(), source, action))
+					.entry((tag, source, action.clone()))
 					.or_insert_with_key(|_| {
 						let r: usize = self.number_of_registers;
 						self.number_of_registers += 1;
@@ -823,44 +799,32 @@ impl Tdfa {
 		registers: &[usize],
 		history: &[(CaptureTag, SymbolicPosition)],
 	) -> Vec<RegisterOperation> {
-		let mut ops: Vec<RegisterOperation> = Vec::new();
-
-		for (tag_idx, tag) in self.tags.iter().enumerate() {
-			let history: Vec<SymbolicPosition> = Self::filter_history_for_tag(history, tag);
-			let action: RegisterAction = if history.is_empty() {
-				RegisterAction::CopyFrom
-			} else {
-				Self::operation_rhs(history)
-			};
-			ops.push(RegisterOperation {
+		let mut ops = Vec::from_iter(registers.iter().enumerate().map(|(tag_idx, &source)| {
+			RegisterOperation {
 				destination: self.tags.len() + tag_idx,
-				source: registers[tag_idx],
-				action,
-			});
+				source,
+				action: RegisterAction::CopyFrom,
+			}
+		}));
+		for (tag_idx, ordinals) in self.ordinals_by_tag(history) {
+			ops[tag_idx].action = RegisterAction::Append(ordinals.into());
 		}
-
 		ops
 	}
 
-	/// Algorithm 3 in the [paper][tdfa].
-	fn operation_rhs(history: Vec<SymbolicPosition>) -> RegisterAction {
-		RegisterAction::Append {
-			current_positions: history
-				.iter()
-				.filter(|&&pos| pos == SymbolicPosition::Current)
-				.count(),
-		}
-	}
-
-	/// Algorithm 3 in the [paper][tdfa].
-	fn filter_history_for_tag(
+	fn ordinals_by_tag(
+		&self,
 		history: &[(CaptureTag, SymbolicPosition)],
-		tag1: &CaptureTag,
-	) -> Vec<SymbolicPosition> {
-		history
-			.iter()
-			.filter_map(|(tag2, pos)| if tag2 == tag1 { Some(*pos) } else { None })
-			.collect::<Vec<_>>()
+	) -> BTreeMap<usize, Vec<usize>> {
+		let mut by_tag: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+		for (ordinal, (tag, pos)) in history.iter().enumerate() {
+			// Nil does not produce a capture event or change the register's history.
+			if *pos == SymbolicPosition::Current {
+				let tag_idx = self.tags.binary_search(tag).expect("unknown capture tag");
+				by_tag.entry(tag_idx).or_default().push(ordinal);
+			}
+		}
+		by_tag
 	}
 }
 
@@ -945,7 +909,6 @@ impl Tdfa {
 			kernels: FxHashMap::with_hasher(FxBuildHasher),
 			kernels_by_states: FxHashMap::with_hasher(FxBuildHasher),
 			tags: Vec::new(),
-			tag_pairs: Vec::new(),
 			number_of_registers: 0,
 		};
 		canonical.initialize_ascii_cache();
@@ -1118,6 +1081,8 @@ impl TdfaExecution {
 			captures: Vec::new(),
 			registers: vec![None; registers],
 			prefix_tree: PrefixTree::new(),
+			events: Vec::new(),
+			open_captures: Vec::new(),
 			num_tags: tags,
 		}
 	}
@@ -1125,6 +1090,8 @@ impl TdfaExecution {
 	/// Reset the state between TDFA executions.
 	pub fn clear(&mut self) {
 		self.captures.clear();
+		self.events.clear();
+		self.open_captures.clear();
 		self.prefix_tree.clear();
 		// We only need to reset the initial registers;
 		// see also: `[Tdfa::final_operations]`.
@@ -1256,6 +1223,7 @@ impl PrefixTree {
 	const ROOT_NODE: PrefixTreeNode = PrefixTreeNode {
 		maybe_predecessor: None,
 		lexeme_position: 0,
+		ordinal: 0,
 	};
 
 	fn new() -> Self {
@@ -1268,6 +1236,7 @@ impl PrefixTree {
 		&mut self,
 		maybe_predecessor: Option<NonZero<usize>>,
 		lexeme_position: usize,
+		ordinal: usize,
 	) -> NonZero<usize> {
 		assert!(maybe_predecessor.map_or(0, NonZero::get) < self.nodes.len());
 		let len: NonZero<usize> = NonZero::new(self.nodes.len())
@@ -1275,6 +1244,7 @@ impl PrefixTree {
 		self.nodes.push(PrefixTreeNode {
 			maybe_predecessor,
 			lexeme_position,
+			ordinal,
 		});
 		len
 	}

@@ -153,6 +153,18 @@ struct LogEvent {
     /// 2. top-down; parent rules first (lexicographically with respect to the regex pattern).
     ///
     /// In particular, root rule matches always come before their sub-rule matches.
+    ///
+    /// Example:
+    /// Given the pattern `(?<foo>a(?<bar>z?))+` and input `aaz`,
+    /// the matches are:
+    ///
+    /// - `foo` with offsets `(0, 1)`,
+    ///   - `bar` with offsets `(1, 1)`,
+    /// - `foo` with offsets `(1, 2)`, and
+    ///   - `bar` with offsets `(2, 3)`.
+    ///
+    /// Note that, just considering offsets,
+    /// the first `bar` is a subslice of both the first and second `foo`.
     CArray<Match> all_matches;
     CArray<size_t> root_indices;
     CArray<size_t> leaf_indices;

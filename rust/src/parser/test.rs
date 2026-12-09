@@ -773,7 +773,7 @@ fn negated_class_spans_delimiters() {
 }
 
 /// A nullable capture and a following sibling can start at the same position.
-/// Ordering them by capture ID (pre-order) keeps leaves left-to-right,
+/// Visiting them in pattern order keeps leaves left-to-right,
 /// so [`LogEvent`]'s `Debug` impl does not attempt to slice backwards.
 #[test]
 fn same_start_leaves_render_left_to_right() {
@@ -795,6 +795,79 @@ fn same_start_leaves_render_left_to_right() {
 	let mut pos: usize = 0;
 	let event: LogEvent<'_> = parser.next_event("y", &mut pos).unwrap();
 	assert_eq!(format!("{event:?}"), "(?<r.a>)(?<r.b>y)");
+}
+
+/// Identical capture IDs and touching ranges do not distinguish occurrences.
+/// Check the index of the actual parent and the order exposed by both Rust and FFI.
+#[test]
+fn repeated_capture_occurrences_keep_their_children() {
+	for (pattern, input, expected, debug) in [
+		(
+			r"(?<p>a(?<e>x?))+",
+			"aa",
+			vec![("p", "a", 0), ("e", "", 1), ("p", "a", 0), ("e", "", 3)],
+			"a(?<r.p.e>)a(?<r.p.e>)",
+		),
+		(
+			r"(?<p>(?<e>x?)a)+",
+			"aa",
+			vec![("p", "a", 0), ("e", "", 1), ("p", "a", 0), ("e", "", 3)],
+			"(?<r.p.e>)a(?<r.p.e>)a",
+		),
+		(
+			r"(?<p>(?<v>a)(?<e>x?)){2}",
+			"aa",
+			vec![
+				("p", "a", 0),
+				("v", "a", 1),
+				("e", "", 1),
+				("p", "a", 0),
+				("v", "a", 4),
+				("e", "", 4),
+			],
+			"(?<r.p.v>a)(?<r.p.e>)(?<r.p.v>a)(?<r.p.e>)",
+		),
+		(
+			r"(?<p>(?<e>x?))+y",
+			"y",
+			vec![("p", "", 0), ("e", "", 1), ("p", "", 0), ("e", "", 3)],
+			"(?<r.p.e>)(?<r.p.e>)y",
+		),
+	] {
+		let mut builder = ParsingSpecBuilder::new();
+		builder.add_rule("r", pattern).unwrap();
+		let mut parser = Arc::new(builder.build()).create_parser();
+		let event = parser.next_event(input, &mut 0).unwrap();
+		render(&event);
+		let children = Vec::from_iter(event.all_matches[1..].iter().map(|mat| {
+			(
+				&*event.spec[mat.rule_idx][mat.sub_rule_id].name,
+				&event.message[mat.range.start..mat.range.end],
+				mat.parent_index,
+			)
+		}));
+		assert_eq!(children, expected, "{pattern}");
+		assert_eq!(format!("{event:?}"), debug, "{pattern}");
+	}
+}
+
+#[test]
+fn trailing_empty_leaf_precedes_adjacent_token() {
+	let mut parser = crate::parser! { r#"
+		first: "a(?<e>x?)"
+		second: "b"
+	"# };
+	let event = parser.next_event("ab", &mut 0).unwrap();
+	assert_eq!(
+		render(&event),
+		[
+			r#""ab""#,
+			r#"#0 first "a" parent=#0"#,
+			r#"#1 first.e "" parent=#0 leaf"#,
+			r#"#2 second "b" parent=#2 leaf"#,
+		]
+	);
+	assert_eq!(format!("{event:?}"), "a(?<first.e>)(?<second>b)");
 }
 
 /// Repeated nullable captures produce equal matches.

@@ -17,6 +17,33 @@ fn bracketed_expression_with_overlapping_range() {
 }
 
 #[test]
+fn transition_register_reuse_depends_on_event_ordinals() {
+	use SymbolicPosition::Current;
+
+	let mut dfa = for_pattern("(?<x>a)");
+	let (open, close) = (dfa.tags[0], dfa.tags[1]);
+	let config = Configuration {
+		nfa_state: NfaIdx::BEGIN,
+		register_for_tag: vec![0, 1],
+		tag_path_in_closure: Vec::new(),
+	};
+	let paths = vec![
+		(config.clone(), vec![(open, Current), (close, Current)]),
+		(config, vec![(close, Current), (open, Current)]),
+	];
+	let (configs, ops) = dfa.transition_operations(paths, &mut BTreeMap::new());
+	let mut registers = vec![None; dfa.number_of_registers];
+	let mut tree = PrefixTree::new();
+	dfa.apply_operations(&mut registers, &mut tree, 0, &ops, &BTreeMap::new());
+	for (config, path) in configs {
+		for (ordinal, (tag, _)) in path.into_iter().enumerate() {
+			let register = config.register_for_tag[usize::from(tag.is_close)];
+			assert_eq!(tree[registers[register].unwrap()].ordinal, ordinal);
+		}
+	}
+}
+
+#[test]
 fn submatch_precedence() {
 	let rule: RootRule = for_rule("(?<foo>a|aa)(?<bar>a|aa)");
 	let dfa: &Tdfa = &rule.dfa;

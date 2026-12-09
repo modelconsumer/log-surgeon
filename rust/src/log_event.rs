@@ -28,6 +28,18 @@ pub struct LogEvent<'parser> {
 	/// 2. top-down; parent rules first (lexicographically with respect to the regex pattern).
 	///
 	/// In particular, root rule matches always come before their sub-rule matches.
+	///
+	/// Example:
+	/// Given the pattern `(?<foo>a(?<bar>z?))+` and input `aaz`,
+	/// the matches are:
+	///
+	/// - `foo` with offsets `(0, 1)`,
+	///   - `bar` with offsets `(1, 1)`,
+	/// - `foo` with offsets `(1, 2)`, and
+	///   - `bar` with offsets `(2, 3)`.
+	///
+	/// Note that, just considering offsets,
+	/// the first `bar` is a subslice of both the first and second `foo`.
 	pub all_matches: CArray<'parser, Match>,
 	pub root_indices: CArray<'parser, usize>,
 	pub leaf_indices: CArray<'parser, usize>,
@@ -133,17 +145,33 @@ impl<'parser> LogEvent<'parser> {
 	};
 
 	/// See the ordering for [`LogEvent::all_matches`].
-	///
-	/// The ordering is non-strict: repeated nullable captures can produce equal matches.
 	pub fn check_invariants(&self) {
-		assert!(self.all_matches.is_sorted_by(|lhs, rhs| {
-			lhs.range
-				.start
-				.cmp(&rhs.range.start)
-				.then(lhs.sub_rule_id.cmp(&rhs.sub_rule_id))
-				.then(lhs.range.end.cmp(&rhs.range.end).reverse())
-				.is_le()
-		}));
+		// Only the preceding match and its ancestors can still have children in preorder.
+		let mut path: Vec<usize> = Vec::new();
+		for (i, mat) in self.all_matches.iter().enumerate() {
+			assert!(self.message.get(mat.range.start..mat.range.end).is_some());
+			while let Some(&previous) = path.last() {
+				if !mat.is_root() && previous == mat.parent_index {
+					break;
+				}
+				assert!(self.all_matches[previous].range.end <= mat.range.start);
+				path.pop();
+			}
+			if mat.is_root() {
+				assert_eq!(mat.parent_index, i);
+			} else {
+				assert_eq!(path.last(), Some(&mat.parent_index));
+				let parent = &self.all_matches[mat.parent_index];
+				assert!(!parent.is_leaf);
+				assert!(parent.range.start <= mat.range.start && mat.range.end <= parent.range.end);
+				assert_eq!(parent.rule_idx, mat.rule_idx);
+				assert_eq!(
+					parent.sub_rule_id.map_or(0, NonZero::get),
+					self.spec[mat.rule_idx][mat.sub_rule_id].parent_id,
+				);
+			}
+			path.push(i);
+		}
 	}
 }
 
