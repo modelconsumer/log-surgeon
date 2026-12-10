@@ -19,6 +19,13 @@ int main() {
     ParsingSpec spec{builder.build()};
     Parser parser{spec.create_parser()};
 
+    // Default empty views can have null data pointers. They must be valid empty Rust slices.
+    size_t empty_pos{0};
+    assert(!parser.next_event(std::string_view{}, &empty_pos).has_value());
+    assert(0 == empty_pos);
+    std::span<CCharArray const> const empty_shapes{};
+    assert(spec.search_by_log_shapes("*"_rust, empty_shapes).empty());
+
     CArray<char> const input{"def foobarbaz\n"_rust};
     size_t pos{0};
 

@@ -1,6 +1,9 @@
 // Necessary for FFI.
 #![allow(clippy::box_collection)]
 
+#[cfg(test)]
+mod test;
+
 use std::ffi::c_char;
 use std::marker::PhantomData;
 use std::ptr::NonNull;
@@ -20,21 +23,21 @@ pub struct CArray<'lifetime, T> {
 unsafe impl<T> Send for CArray<'_, T> {}
 unsafe impl<T> Sync for CArray<'_, T> {}
 
-impl<T: Eq> Eq for CArray<'_, T> {}
+impl<T: Send + Eq> Eq for CArray<'_, T> {}
 
-impl<T: Ord> Ord for CArray<'_, T> {
+impl<T: Send + Ord> Ord for CArray<'_, T> {
 	fn cmp(&self, other: &Self) -> std::cmp::Ordering {
 		self.as_slice().cmp(other.as_slice())
 	}
 }
 
-impl<T: PartialEq> PartialEq for CArray<'_, T> {
+impl<T: Send + PartialEq> PartialEq for CArray<'_, T> {
 	fn eq(&self, other: &Self) -> bool {
 		self.as_slice().eq(other.as_slice())
 	}
 }
 
-impl<T: PartialOrd> PartialOrd for CArray<'_, T> {
+impl<T: Send + PartialOrd> PartialOrd for CArray<'_, T> {
 	fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
 		self.as_slice().partial_cmp(other.as_slice())
 	}
@@ -118,7 +121,15 @@ impl<'lifetime, T> CArray<'lifetime, T> {
 		}
 	}
 
-	pub fn as_slice(&self) -> &'lifetime [T] {
+	pub fn as_slice(&self) -> &'lifetime [T]
+	where
+		T: Send,
+	{
+		// Foreign empty views commonly have a null data pointer, but Rust slices
+		// require a non-null, aligned pointer even when their length is zero.
+		if self.length == 0 {
+			return &[];
+		}
 		unsafe { std::slice::from_raw_parts(self.pointer, self.length) }
 	}
 
@@ -127,7 +138,7 @@ impl<'lifetime, T> CArray<'lifetime, T> {
 	}
 }
 
-impl<T> std::ops::Deref for CArray<'_, T> {
+impl<T: Send> std::ops::Deref for CArray<'_, T> {
 	type Target = [T];
 
 	fn deref(&self) -> &Self::Target {
@@ -152,9 +163,11 @@ impl<'lifetime> CCharArray<'lifetime> {
 	}
 
 	pub fn as_bytes(&self) -> &'lifetime [u8] {
+		// Going through `as_slice` also handles a foreign null pointer for an empty view.
+		let chars: &[c_char] = self.as_slice();
 		unsafe {
-			// SAFETY: `u8` and `i8` are ABI compatible.
-			std::slice::from_raw_parts(self.pointer.cast::<u8>(), self.length)
+			// SAFETY: `u8` and `c_char` (typically `i8`) are ABI compatible.
+			std::slice::from_raw_parts(chars.as_ptr().cast::<u8>(), chars.len())
 		}
 	}
 }
