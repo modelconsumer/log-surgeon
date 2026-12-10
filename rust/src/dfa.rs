@@ -1160,28 +1160,19 @@ impl Kernel {
 			return None;
 		}
 
-		let mut rhs_states: Vec<usize> = vec![usize::MAX; lhs.len()];
-
-		// Do they contain the same NFA states with the same lookahead tags?
-		for (i, x) in lhs.iter().enumerate() {
-			rhs_states[i] = rhs.iter().position(|y| {
-				(x.nfa_state == y.nfa_state) && (x.tag_path_in_closure == y.tag_path_in_closure)
-			})?;
-		}
-
 		// `m1`: register in `lhs` -> register in `rhs`.
 		// `m2`: register in `rhs` -> register in `lhs`.
 		let mut m1: BTreeMap<usize, usize> = BTreeMap::new();
 		let mut m2: BTreeMap<usize, usize> = BTreeMap::new();
 
-		for (i, &j) in rhs_states.iter().enumerate() {
-			let x: &Configuration = &lhs[i];
-			let y: &Configuration = &rhs[j];
-			assert_eq!(x.nfa_state, y.nfa_state);
+		for (x, y) in std::iter::zip(lhs.iter(), rhs.iter()) {
+			// Configuration order carries alternative priority. Equal NFA-state sets in
+			// different orders are not interchangeable, even with a register bijection.
+			if x.nfa_state != y.nfa_state || x.tag_path_in_closure != y.tag_path_in_closure {
+				return None;
+			}
 			assert_eq!(x.register_for_tag.len(), y.register_for_tag.len());
-			for tag_idx in 0..x.register_for_tag.len() {
-				let i: usize = x.register_for_tag[tag_idx];
-				let j: usize = y.register_for_tag[tag_idx];
+			for (&i, &j) in std::iter::zip(x.register_for_tag.iter(), y.register_for_tag.iter()) {
 				match (m1.entry(i), m2.entry(j)) {
 					(Entry::Vacant(e1), Entry::Vacant(e2)) => {
 						// Associate `i` (in `lhs`) with `j` (in `rhs`).

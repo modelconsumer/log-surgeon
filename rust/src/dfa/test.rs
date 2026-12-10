@@ -43,6 +43,14 @@ fn transition_register_reuse_depends_on_event_ordinals() {
 	}
 }
 
+/// Kernels are equivalent up to register renaming, not up to configuration reordering:
+/// configuration order carries the NFA's alternative priority into later captures.
+#[test]
+fn state_reuse_preserves_alternative_priority() {
+	let rule: RootRule = for_rule(r"((?<x>ab|ba)|bb|b)+");
+	assert_eq!(captures_of(&rule, "abbab"), vec![(1, 0, 2), (1, 2, 4)]);
+}
+
 #[test]
 fn submatch_precedence() {
 	let rule: RootRule = for_rule("(?<foo>a|aa)(?<bar>a|aa)");
