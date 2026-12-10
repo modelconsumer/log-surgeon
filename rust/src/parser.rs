@@ -85,6 +85,8 @@ impl Parser {
 	///
 	/// # Panics
 	///
+	/// Panics if a static-text gap is not valid UTF-8.
+	///
 	/// The pending header is held as offsets into `input`,
 	/// so consecutive calls must pass the same input (and `*pos` as returned).
 	/// Call [`Parser::reset`] before switching to a different input
@@ -196,7 +198,9 @@ impl Parser {
 		};
 
 		self.current_log.message.push_str(unsafe {
-			// SAFETY: validated by the lexer.
+			// SAFETY: the event is a concatenation of validated tokens. Static gaps are
+			// checked by `Lexer::static_text_token`, variable lexemes by the DFA,
+			// and newline tokens are ASCII.
 			std::str::from_utf8_unchecked(&input[event_start..pos_end])
 		});
 

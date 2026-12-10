@@ -870,6 +870,24 @@ fn trailing_empty_leaf_precedes_adjacent_token() {
 	assert_eq!(format!("{event:?}"), "a(?<first.e>)(?<second>b)");
 }
 
+/// With no match, the split engine's byte scan skips the whole remaining gap
+/// without decoding it. The parser must reject invalid UTF-8 rather than
+/// constructing an invalid `str` from the gap.
+#[test]
+#[should_panic(expected = "invalid UTF-8 in static text")]
+fn invalid_static_text_without_match_panics() {
+	let mut parser: Parser = crate::parser! { "n: \"^[0-9]+$\"" };
+	let _ = parser.next_event(b"ab\xff\xfe", &mut 0);
+}
+
+/// A later variable match must not bypass validation of the preceding gap.
+#[test]
+#[should_panic(expected = "invalid UTF-8 in static text")]
+fn invalid_static_text_before_match_panics() {
+	let mut parser: Parser = crate::parser! { "n: \"^[0-9]+$\"" };
+	let _ = parser.next_event(b"ab\xff\xfecd 12", &mut 0);
+}
+
 /// Repeated nullable captures produce equal matches.
 /// [`LogEvent::check_invariants`] therefore allows equal adjacent entries,
 /// and `Debug` still renders them left-to-right.

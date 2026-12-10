@@ -251,10 +251,14 @@ impl Lexer {
 	/// splitting off (and returning) a [`Token::Newline`] first whenever the gap contains one.
 	///
 	/// `*pos` must index the start of a character strictly before `end`.
-	/// All characters in `[*pos..end]` must have been decoded (validated)
-	/// by the search that found the gap.
+	/// The split engine's byte scan may skip the gap without decoding it,
+	/// so validate the gap here before exposing it as [`str`].
 	///
 	/// On return, `*pos` indexes the first character after the returned token.
+	///
+	/// # Panics
+	///
+	/// Panics if the returned static text would not be valid UTF-8.
 	fn static_text_token<'spec, 'input>(
 		input: &'input [u8],
 		pos: &mut usize,
@@ -262,23 +266,18 @@ impl Lexer {
 	) -> Token<'spec, 'input> {
 		let start: usize = *pos;
 		debug_assert!(start < end);
-		match input[start..end].iter().position(|&b| b == b'\n') {
+		let text_end: usize = match input[start..end].iter().position(|&b| b == b'\n') {
 			Some(0) => {
 				*pos += 1;
-				Token::Newline
+				return Token::Newline;
 			},
-			Some(k) => {
-				*pos += k;
-				// SAFETY: `[start..*pos]` spans whole validated UTF-8 scalars
-				// (see the doc comment above).
-				Token::StaticText(unsafe { std::str::from_utf8_unchecked(&input[start..*pos]) })
-			},
-			None => {
-				*pos = end;
-				// SAFETY: as above.
-				Token::StaticText(unsafe { std::str::from_utf8_unchecked(&input[start..*pos]) })
-			},
-		}
+			Some(k) => start + k,
+			None => end,
+		};
+		let text: &str =
+			std::str::from_utf8(&input[start..text_end]).expect("invalid UTF-8 in static text");
+		*pos = text_end;
+		Token::StaticText(text)
 	}
 
 	/// Emit the [`Token::Variable`] for a found match,
