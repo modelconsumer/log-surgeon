@@ -39,7 +39,7 @@ impl<'lifetime, T> CArray<'lifetime, T> {
 
     pub fn as_slice(&self) -> &'lifetime [T]
     where
-        T: Send,
+        T: Sync,
     {
         // Foreign empty views commonly have a null data pointer, but Rust slices require a
         // non-null, aligned pointer even when their length is zero.
@@ -58,27 +58,27 @@ impl<'lifetime, T> CArray<'lifetime, T> {
 unsafe impl<T> Send for CArray<'_, T> {}
 unsafe impl<T> Sync for CArray<'_, T> {}
 
-impl<T: Send + Eq> Eq for CArray<'_, T> {}
+impl<T: Sync + Eq> Eq for CArray<'_, T> {}
 
-impl<T: Send + Ord> Ord for CArray<'_, T> {
+impl<T: Sync + Ord> Ord for CArray<'_, T> {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         self.as_slice().cmp(other.as_slice())
     }
 }
 
-impl<T: Send + PartialEq> PartialEq for CArray<'_, T> {
+impl<T: Sync + PartialEq> PartialEq for CArray<'_, T> {
     fn eq(&self, other: &Self) -> bool {
         self.as_slice().eq(other.as_slice())
     }
 }
 
-impl<T: Send + PartialOrd> PartialOrd for CArray<'_, T> {
+impl<T: Sync + PartialOrd> PartialOrd for CArray<'_, T> {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         self.as_slice().partial_cmp(other.as_slice())
     }
 }
 
-impl<T: Send> std::ops::Deref for CArray<'_, T> {
+impl<T: Sync> std::ops::Deref for CArray<'_, T> {
     type Target = [T];
 
     fn deref(&self) -> &Self::Target {
