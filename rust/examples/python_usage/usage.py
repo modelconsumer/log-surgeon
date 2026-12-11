@@ -14,17 +14,17 @@ print(f"py: input [{text}]")
 print()
 
 while True:
-	event = a.next_log_event()
+    event = a.next_log_event()
 
-	if event is None:
-		break
+    if event is None:
+        break
 
-	# print(f"header is: '{event.header!r}'")
-	print(f"log type is '{event.log_type}'")
-	print(f"variables are:")
-	for v in event.variables:
-		print(f"- {v.name}, '{v.text}'")
-		for k, v in v.captures.items():
-			print(f"\t- {k}: {v}")
+    # print(f"header is: '{event.header!r}'")
+    print(f"log type is '{event.log_type}'")
+    print(f"variables are:")
+    for v in event.variables:
+        print(f"- {v.name}, '{v.text}'")
+        for k, v in v.captures.items():
+            print(f"\t- {k}: {v}")
 
-	print()
+    print()

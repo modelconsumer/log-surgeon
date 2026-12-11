@@ -498,18 +498,19 @@ impl Tdfa {
 
                 let next: usize = dfa.lookup_or_add_state(nfa, next, &mut operations);
                 dfa.states[i].transitions.insert(
-					interval,
-					Transition {
-						target: next,
-						operations,
-					},
-					PolicyFunction::new(|existing, new| {
-						panic!(
-							"state {i} transition on {interval:?} had existing target {:?}, trying to insert {:?}",
-							existing, new
-						);
-					}),
-				);
+                    interval,
+                    Transition {
+                        target: next,
+                        operations,
+                    },
+                    PolicyFunction::new(|existing, new| {
+                        panic!(
+                            "state {i} transition on {interval:?} \
+                            had existing target {existing:?}, \
+                            trying to insert {new:?}"
+                        );
+                    }),
+                );
             }
 
             i += 1;

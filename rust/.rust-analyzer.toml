@@ -2,5 +2,5 @@
 
 [cargo]
 features = [
-	"all",
+    "all",
 ]

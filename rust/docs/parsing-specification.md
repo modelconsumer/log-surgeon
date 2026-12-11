@@ -137,31 +137,31 @@ sequence: suffixed_term+
 suffixed_term: term repetition_suffix?
 
 term:
-	"."
-	bracketed_ranges
-	symbol
-	"(" alternation ")"
-	"(?<" name ">" alternation ")" // A subrule.
-	"(?<" name ">)" // A reference to a placeholder.
+    "."
+    bracketed_ranges
+    symbol
+    "(" alternation ")"
+    "(?<" name ">" alternation ")" // A subrule.
+    "(?<" name ">)" // A reference to a placeholder.
 
 repetition_suffix:
-	"*" // 0 or more.
-	"+" // 1 or more.
-	"?" // 0 or 1.
-	"{" decimal_integer "}" // Repeat exactly this many times.
-	"{" decimal_integer "," decimal_integer "}" // Repeat min to max times (inclusive).
+    "*" // 0 or more.
+    "+" // 1 or more.
+    "?" // 0 or 1.
+    "{" decimal_integer "}" // Repeat exactly this many times.
+    "{" decimal_integer "," decimal_integer "}" // Repeat min to max times (inclusive).
 
 bracketed_ranges: "[" bracketed_item+ "]"
 
 symbol:
-	"\" escaped_character
-	unescaped_character
+    "\" escaped_character
+    unescaped_character
 
 bracketed_item:
-	"^"
-	"\^"
-	symbol "-" symbol // Character range, inclusive.
-	symbol
+    "^"
+    "\^"
+    symbol "-" symbol // Character range, inclusive.
+    symbol
 ```
 
 #### Escape Characters

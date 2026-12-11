@@ -5,9 +5,9 @@ edition = "2024"
 
 [lib]
 crate-type = [
-	"lib",
-	"staticlib",
-	"cdylib"
+    "lib",
+    "staticlib",
+    "cdylib"
 ]
 
 [profile.test]
@@ -27,9 +27,9 @@ overflow-checks = true
 # enables the "python" feature (configured in pyproject.toml).
 default = []
 python = [
-	"dep:pyo3",
-	"pyo3/extension-module",
-	"pyo3/macros",
+    "dep:pyo3",
+    "pyo3/extension-module",
+    "pyo3/macros",
 ]
 
 [build-dependencies]

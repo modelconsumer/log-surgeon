@@ -16,27 +16,27 @@ parser.add_rule("LEVEL", rf"(?<level>(INFO)|(WARN)|(ERROR))")
 
 # Step 3 - Java exception pattern
 parser.add_rule(
-	"SYSTEM_EXCEPTION",
-	rf"(?<system_exception_type>({PATTERN.JAVA_PACKAGE_SEGMENT})+[{PATTERN.JAVA_IDENTIFIER_CHARSET}]*Exception): "
-	rf"(?<system_exception_msg>{PATTERN.LOG_LINE})"
+    "SYSTEM_EXCEPTION",
+    rf"(?<system_exception_type>({PATTERN.JAVA_PACKAGE_SEGMENT})+[{PATTERN.JAVA_IDENTIFIER_CHARSET}]*Exception): "
+    rf"(?<system_exception_msg>{PATTERN.LOG_LINE})"
 )
 
 # Stack trace patterns - simplified to avoid issues
 parser.add_rule(
-	"SYSTEM_STACK_TRACE",
-	rf"\s+at (?<class_method>[a-zA-Z0-9_$\.]+)\((?<source_file>[a-zA-Z0-9_]+\.(java|kt|scala)):(?<line_num>\d+)\)"
+    "SYSTEM_STACK_TRACE",
+    rf"\s+at (?<class_method>[a-zA-Z0-9_$\.]+)\((?<source_file>[a-zA-Z0-9_]+\.(java|kt|scala)):(?<line_num>\d+)\)"
 )
 
 # Stack trace with jar info
 parser.add_rule(
-	"STACK_WITH_JAR",
-	rf"\s+at (?<class_method>[a-zA-Z0-9_$\.]+)\((?<source_file>[a-zA-Z0-9_]+\.java):(?<line_num>\d+)\) ~?\[(?<jar>[^\]]+\.jar):(?<version>[^\]]+)\]"
+    "STACK_WITH_JAR",
+    rf"\s+at (?<class_method>[a-zA-Z0-9_$\.]+)\((?<source_file>[a-zA-Z0-9_]+\.java):(?<line_num>\d+)\) ~?\[(?<jar>[^\]]+\.jar):(?<version>[^\]]+)\]"
 )
 
 # Stack trace with na: prefix
 parser.add_rule(
-	"STACK_WITH_NA",
-	rf"\s+at (?<class_method>[a-zA-Z0-9_$\.]+)\((?<source_file>[a-zA-Z0-9_]+\.java):(?<line_num>\d+)\) ~?\[na:(?<version>\d+\.\d+[\._]\d+)\]"
+    "STACK_WITH_NA",
+    rf"\s+at (?<class_method>[a-zA-Z0-9_$\.]+)\((?<source_file>[a-zA-Z0-9_]+\.java):(?<line_num>\d+)\) ~?\[na:(?<version>\d+\.\d+[\._]\d+)\]"
 )
 
 # Cassandra-specific patterns

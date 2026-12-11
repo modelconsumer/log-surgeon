@@ -9,8 +9,8 @@ This crate provides the core parsing engine and exposes it through C/C++ and Pyt
 - Search query decomposition based on the parsing specification.
 - C/C++ bindings (`/cxx`).
 - CPython bindings (extension module) through [PyO3][pyo3] and [Maturin][maturin]
-	(`src/python_interface.rs`, `/python`).
-	- See the [Python README][python-readme] for more details.
+    (`src/python_interface.rs`, `/python`).
+    - See the [Python README][python-readme] for more details.
 
 ## Table of Contents
 The rest of this document is a quickstart development guide.
@@ -21,7 +21,7 @@ The rest of this document is a quickstart development guide.
 
 ## Prerequisites
 - Stable rust toolchain; 1.97.1+ as of 2026 July 16.
-	- If using [rustup][rustup], the `stable` toolchain can be updated as `rustup update stable`.
+    - If using [rustup][rustup], the `stable` toolchain can be updated as `rustup update stable`.
 - CPython 3.12+.
 - C++ compiler - GCC 10+ or Clang 7+.
 - [Task][task] runner.

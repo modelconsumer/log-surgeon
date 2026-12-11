@@ -50,15 +50,15 @@ input. "Executing" the DFA is a loop that traverses the states:
 let mut current_state: usize = 0;
 let mut maybe_match: Option<(Rule, usize)> = None;
 for (pos, ch) in input.char_indices() {
-	if let Some(next_state) = states[current_state].lookup_transition(ch) {
-		current_state = next_state;
-		if let Some(rule) = states[current_state].accepting_rule {
-			// Save the match, but don't stop yet; see if we can match longer.
-			maybe_match = Some((rule, pos + ch.len_utf8()));
-		}
-	} else {
-		break;
-	}
+    if let Some(next_state) = states[current_state].lookup_transition(ch) {
+        current_state = next_state;
+        if let Some(rule) = states[current_state].accepting_rule {
+            // Save the match, but don't stop yet; see if we can match longer.
+            maybe_match = Some((rule, pos + ch.len_utf8()));
+        }
+    } else {
+        break;
+    }
 }
 return maybe_match;
 ```
@@ -92,14 +92,14 @@ above, the inner loop just changes by:
 
 ```rust
 if let Some((next_state, operations)) = states[current_state].lookup_transition(ch) {
-	execute_operations(operations);
-	// Rest is the same.
-	current_state = next_state;
-	if let Some(rule) = states[current_state].accepting_rule {
-		maybe_match = Some((rule, pos + ch.len_utf8()));
-	}
+    execute_operations(operations);
+    // Rest is the same.
+    current_state = next_state;
+    if let Some(rule) = states[current_state].accepting_rule {
+        maybe_match = Some((rule, pos + ch.len_utf8()));
+    }
 } else {
-	break;
+    break;
 }
 ```
 

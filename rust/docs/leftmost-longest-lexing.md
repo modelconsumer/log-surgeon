@@ -162,23 +162,23 @@ Design A. API sketch (names are provisional):
 ```rust
 // src/dfa/flattened.rs
 pub struct LeftmostMatch {
-	pub start: usize,
-	pub end: usize,
-	pub rule_idx: RuleIdx,
-	pub maybe_encoding_idx: Option<EncodingIdx>,
+    pub start: usize,
+    pub end: usize,
+    pub rule_idx: RuleIdx,
+    pub maybe_encoding_idx: Option<EncodingIdx>,
 }
 
 impl FlattenedDfa {
-	/// Leftmost-longest search in `input[pos..]`, spawning threads at every position
-	/// up to and including the first `\n` at or after `pos`.
-	/// `char_before` is the character preceding `pos` (or `\n` at input start).
-	pub fn execute_leftmost(
-		&self,
-		input: &[u8],
-		pos: usize,
-		char_before: u32,
-		scratch: &mut LeftmostScratch,
-	) -> Option<LeftmostMatch>;
+    /// Leftmost-longest search in `input[pos..]`, spawning threads at every position
+    /// up to and including the first `\n` at or after `pos`.
+    /// `char_before` is the character preceding `pos` (or `\n` at input start).
+    pub fn execute_leftmost(
+        &self,
+        input: &[u8],
+        pos: usize,
+        char_before: u32,
+        scratch: &mut LeftmostScratch,
+    ) -> Option<LeftmostMatch>;
 }
 ```
 
@@ -435,7 +435,7 @@ OOM-killed it too. Run heavy tests one at a time under a cgroup cap:
 
 ```bash
 systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 -- \
-	cargo test --release --test local_spec4 -- --nocapture
+    cargo test --release --test local_spec4 -- --nocapture
 ```
 
 To regenerate a cached spec after the *cache format* changes, `tests/local_regen_cache.rs`
