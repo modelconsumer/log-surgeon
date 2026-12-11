@@ -20,20 +20,20 @@ use crate::parsing_spec::RuleInfo;
 
 /// A parser is almost stateless aside from:
 ///
-/// - An owned copy of the substring of the input text
-///   for the "current" (most recently returned) log event.
-///   - This greatly simplifies lifetime management, especially in the presence of FFI,
-///     since the parser doesn't own a whole copy of the input text.
-///   - Most calls to [`Parser::next_event`] won't require allocation;
-///     the memory is bounded by the max log event size.
+/// - An owned copy of the substring of the input text for the "current" (most recently returned)
+///     log event.
+///     - This greatly simplifies lifetime management, especially in the presence of FFI, since the
+///         parser doesn't own a whole copy of the input text.
+///     - Most calls to [`Parser::next_event`] won't require allocation; the memory is bounded by
+///         the max log event size.
 /// - Whether a separating `header` has been seen (header mode vs newline mode).
 /// - The lexer's pending match, i.e. the header of the next log event.
 /// - (Optional/implementation detail) [`TdfaExecution`] cache.
 ///
 #[derive(Debug, Clone)]
 pub struct Parser {
-	/// We hold an `Arc<ParsingSpec>` since it may be convenient for others to
-	/// clone/"hold an owned reference" to the spec too.
+	/// We hold an `Arc<ParsingSpec>` since it may be convenient for others to clone/"hold an owned
+	/// reference" to the spec too.
 	pub spec: Arc<ParsingSpec>,
 	lexer: Lexer,
 	current_log: WorkingLogEvent,
@@ -42,8 +42,8 @@ pub struct Parser {
 	dfa_execution: TdfaExecution,
 }
 
-/// Owned data for the current (most recently returned) [`LogEvent`],
-/// kept in the parser so that the memory can be re-used.
+/// Owned data for the current (most recently returned) [`LogEvent`], kept in the parser so that the
+/// memory can be re-used.
 #[derive(Debug, Clone)]
 struct WorkingLogEvent {
 	/// The full text/substring of the input of the log event.
@@ -73,26 +73,21 @@ impl Parser {
 		}
 	}
 
-	/// Return the next log event;
-	/// update `*pos` to the position after the returned event,
-	/// which is also the start of the next event.
-	/// Returns `None` iff `*pos == input.len()`.
+	/// Return the next log event; update `*pos` to the position after the returned event, which is
+	/// also the start of the next event. Returns `None` iff `*pos == input.len()`.
 	///
-	/// A separating `header` ends the event *before* it.
-	/// It is not part of the returned event; the lexer keeps it pending (see [`Lexer::unread`]),
-	/// so the next call returns it without searching again.
-	/// After [`Parser::reset`], resuming from `*pos` re-lexes it instead.
+	/// A separating `header` ends the event *before* it. It is not part of the returned event; the
+	/// lexer keeps it pending (see [`Lexer::unread`]), so the next call returns it without
+	/// searching again. After [`Parser::reset`], resuming from `*pos` re-lexes it instead.
 	///
 	/// # Panics
 	///
 	/// Panics if a static-text gap is not valid UTF-8.
 	///
-	/// The pending header is held as offsets into `input`,
-	/// so consecutive calls must pass the same input (and `*pos` as returned).
-	/// Call [`Parser::reset`] before switching to a different input
-	/// (or after refilling or moving the contents of the same buffer);
-	/// otherwise this may panic (offsets out of range),
-	/// or silently return a header that is not in the new input.
+	/// The pending header is held as offsets into `input`, so consecutive calls must pass the same
+	/// input (and `*pos` as returned). Call [`Parser::reset`] before switching to a different input
+	/// (or after refilling or moving the contents of the same buffer); otherwise this may panic
+	/// (offsets out of range), or silently return a header that is not in the new input.
 	pub fn next_event<AsBytes>(&mut self, input: &AsBytes, pos: &mut usize) -> Option<LogEvent<'_>>
 	where
 		AsBytes: AsRef<[u8]> + ?Sized,
@@ -119,9 +114,9 @@ impl Parser {
 					lexeme,
 					has_captures,
 				} => {
-					// A separating header ends this event *before* it:
-					// rewind so the next call re-lexes it as the start of the next event.
-					// The lexer holds no pending match after returning one, so this is safe.
+					// A separating header ends this event *before* it: rewind so the next call
+					// re-lexes it as the start of the next event. The lexer holds no pending match
+					// after returning one, so this is safe.
 					if &*rule.name == "header" && previous_was_newline {
 						if token_start == 0 {
 							self.seen_header = true;
@@ -198,17 +193,17 @@ impl Parser {
 		};
 
 		self.current_log.message.push_str(unsafe {
-			// SAFETY: the event is a concatenation of validated tokens. Static gaps are
-			// checked by `Lexer::static_text_token`, variable lexemes by the DFA,
-			// and newline tokens are ASCII.
+			// SAFETY: the event is a concatenation of validated tokens. Static gaps are checked by
+			// `Lexer::static_text_token`, variable lexemes by the DFA, and newline tokens are
+			// ASCII.
 			std::str::from_utf8_unchecked(&input[event_start..pos_end])
 		});
 
 		let matches_base: *const Match = self.current_log.all_matches.as_ptr();
 		for (i, mat) in self.current_log.all_matches.iter_mut().enumerate() {
 			mat.ffi_pointers.parent = if mat.parent_index != i {
-				// The "more optimizable" pointer primitive `add` is technically ok here,
-				// but is/would need to be marked `unsafe`.
+				// The "more optimizable" pointer primitive `add` is technically ok here, but
+				// is/would need to be marked `unsafe`.
 				matches_base.wrapping_add(mat.parent_index)
 			} else {
 				std::ptr::null()
@@ -231,12 +226,11 @@ impl Parser {
 		})
 	}
 
-	/// Reset the internal state of the parser;
-	/// used when "refilling" the input buffer, or switching to a new input.
+	/// Reset the internal state of the parser; used when "refilling" the input buffer, or switching
+	/// to a new input.
 	///
-	/// Parsing may resume from the last `*pos` returned by [`Parser::next_event`]
-	/// (adjusted for the refill).
-	/// Header mode is forgotten until a `header` is matched at the start of an event.
+	/// Parsing may resume from the last `*pos` returned by [`Parser::next_event`] (adjusted for the
+	/// refill). Header mode is forgotten until a `header` is matched at the start of an event.
 	pub fn reset(&mut self) {
 		self.lexer.reset();
 		self.current_log.clear();

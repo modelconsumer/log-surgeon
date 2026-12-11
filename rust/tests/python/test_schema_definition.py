@@ -23,8 +23,8 @@ class TestParsingSpecDefinition(unittest.TestCase):
 
 		definition1 = p1.generate_parsing_spec_definition()
 
-		# Because the "initial" parsing spec definition isn't canonical,
-		# we need to do an extra roundtrip to compare equality.
+		# Because the "initial" parsing spec definition isn't canonical, we need to do an extra
+		# roundtrip to compare equality.
 		p2 = Parser.from_parsing_spec_definition(definition1)
 
 		definition2 = p2.generate_parsing_spec_definition()

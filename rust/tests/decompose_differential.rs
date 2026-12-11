@@ -1,21 +1,18 @@
 //! [`log_surgeon::search::decompose`] must never contradict the engine.
 //!
 //! [`log_surgeon::search::SearchString::search_by_log_shapes`] answers from the cheap
-//! [`log_surgeon::search::decompose`] model,
-//! instead of building and intersecting automata.
-//! These tests pin the two against each other over a sweep of (shape, query) pairs:
+//! [`log_surgeon::search::decompose`] model, instead of building and intersecting automata. These
+//! tests pin the two against each other over a sweep of (shape, query) pairs:
 //!
-//! - **Soundness**: a shape the rejection tier discards must produce no engine match,
-//!   so filtering can never drop a real result.
-//!   This is the property the search path depends on.
+//! - **Soundness**: a shape the rejection tier discards must produce no engine match, so filtering
+//!     can never drop a real result. This is the property the search path depends on.
 //! - **Transparency**: the public entry point must return exactly what the engine alone would.
-//! - **No tighter than the engine**: where both report the same decomposition,
-//!   every capture value composition reports must glob-contain the engine's,
-//!   so tightening a capture's padding never drops a match.
+//! - **No tighter than the engine**: where both report the same decomposition, every capture value
+//!     composition reports must glob-contain the engine's, so tightening a capture's padding never
+//!     drops a match.
 //! - **Satisfiability**: a static sub-query's value must actually be matchable by the shape's
-//!   static text.
-//!   This is checked separately because the structural comparison strips wildcards,
-//!   and so is blind to a value that names the right characters in an impossible arrangement.
+//!     static text. This is checked separately because the structural comparison strips wildcards,
+//!     and so is blind to a value that names the right characters in an impossible arrangement.
 
 use std::collections::BTreeSet;
 
@@ -39,12 +36,10 @@ fn test_spec() -> ParsingSpec {
 		("word", "[a-zA-Z]+"),
 		("digits", "[0-9]+"),
 		("blockID", r"blk_(?<num>[0-9]+)_(?<gen>[0-9]+)"),
-		// A *nullable capture*: the rule itself cannot match empty,
-		// (the spec builder rejects that),
-		// but `optional.pad` can.
-		// Referenced as `%optional.pad%` it is a variable that can stand aside,
-		// which is what makes anchoring interesting --
-		// a run can be last in the message without being in the last shape part.
+		// A *nullable capture*: the rule itself cannot match empty, (the spec builder rejects
+		// that), but `optional.pad` can. Referenced as `%optional.pad%` it is a variable that can
+		// stand aside, which is what makes anchoring interesting -- a run can be last in the
+		// message without being in the last shape part.
 		("optional", r"<(?<pad>[!?]*)>"),
 	] {
 		builder.add_rule(name, pattern).unwrap();
@@ -60,15 +55,14 @@ const SHAPES: &[&str] = &[
 	"hello %word% world",
 	"%word%",
 	"plain literal text",
-	// Pure-static shapes: no variables at all,
-	// so decomposition must come entirely from the static text.
-	// These previously went to the engine.
+	// Pure-static shapes: no variables at all, so decomposition must come entirely from the static
+	// text. These previously went to the engine.
 	"a static shape with no rules",
 	"12345",
 	"%digits%-%digits%",
 	"id=%digits%",
-	// A leaf capture of a rule that itself has nested captures;
-	// the leaf reference is supported, the whole rule would not be.
+	// A leaf capture of a rule that itself has nested captures; the leaf reference is supported,
+	// the whole rule would not be.
 	"%blockID.num%",
 	"a%word%b%digits%c",
 	"%level%%word%",
@@ -78,19 +72,19 @@ const SHAPES: &[&str] = &[
 	"id=%digits%%optional.pad%",
 	// Leading nullable variable: a start-anchored query can begin after it.
 	"%optional.pad%%word%",
-	// Repeated characters: a run can occur at *overlapping* offsets in one static part,
-	// each a distinct placement.
+	// Repeated characters: a run can occur at *overlapping* offsets in one static part, each a
+	// distinct placement.
 	"aaa",
 	"---",
-	// Nullable variable in the *middle* of a run: the run can pass through it,
-	// with the variable pinned to the empty string.
+	// Nullable variable in the *middle* of a run: the run can pass through it, with the variable
+	// pinned to the empty string.
 	"a%optional.pad%b",
 	"%word%%optional.pad%b",
 	"%word%%optional.pad% tail",
 ];
 
-/// Queries chosen to exercise literal/wildcard interleavings,
-/// plus a deterministic pseudo-random sweep.
+/// Queries chosen to exercise literal/wildcard interleavings, plus a deterministic pseudo-random
+/// sweep.
 fn queries() -> Vec<String> {
 	let mut queries: Vec<String> = [
 		"*run*",
@@ -122,8 +116,8 @@ fn queries() -> Vec<String> {
 		"plain literal",
 		"plain*text",
 		"plain",
-		// End-anchored forms, and their unanchored counterparts,
-		// so the two are exercised side by side.
+		// End-anchored forms, and their unanchored counterparts, so the two are exercised side by
+		// side.
 		"*text",
 		"*text*",
 		"*abc",
@@ -198,13 +192,10 @@ fn fixed_text(value: &str) -> String {
 
 /// Renders an interpretation as its *structure*: which rules are constrained, by which characters.
 ///
-/// Wildcards are stripped from every value,
-/// so a value the engine reports more tightly than composition does
-/// (e.g. a nullable rule the engine pins to empty, which composition leaves as `*`)
-/// compares equal.
-/// Both describe the same decomposition --
-/// the same rule instance holding the same characters --
-/// and differ only in how precisely the value's interior is pinned down.
+/// Wildcards are stripped from every value, so a value the engine reports more tightly than
+/// composition does (e.g. a nullable rule the engine pins to empty, which composition leaves as
+/// `*`) compares equal. Both describe the same decomposition -- the same rule instance holding the
+/// same characters -- and differ only in how precisely the value's interior is pinned down.
 fn structure_of(interpretation: &Interpretation) -> Vec<String> {
 	Vec::from_iter(
 		interpretation
@@ -229,11 +220,9 @@ fn structure_of(interpretation: &Interpretation) -> Vec<String> {
 
 /// Renders an interpretation without its information-free static sub-queries.
 ///
-/// A static sub-query of only wildcards constrains nothing:
-/// it marks a separator the query did not mention.
-/// Captures are kept whatever their value,
-/// since a *vacuous capture* does carry information --
-/// its position is what identifies which rule reference a later capture refers to.
+/// A static sub-query of only wildcards constrains nothing: it marks a separator the query did not
+/// mention. Captures are kept whatever their value, since a *vacuous capture* does carry
+/// information -- its position is what identifies which rule reference a later capture refers to.
 fn without_vacuous_text(interpretation: &Interpretation) -> Vec<String> {
 	Vec::from_iter(
 		interpretation
@@ -284,10 +273,9 @@ fn decompose_never_drops_a_match() {
 				engine_matched += 1;
 			}
 
-			// Transparency: consulting `decompose` must not change *what the result says*.
-			// Matching at all must agree exactly:
-			// the composed path decides yes/no,
-			// so disagreeing here would either drop a real match or invent one.
+			// Transparency: consulting `decompose` must not change *what the result says*. Matching
+			// at all must agree exactly: the composed path decides yes/no, so disagreeing here
+			// would either drop a real match or invent one.
 			assert_eq!(
 				expected.is_empty(),
 				actual.is_empty(),
@@ -296,10 +284,9 @@ fn decompose_never_drops_a_match() {
 				 engine={expected:?}\n  actual={actual:?}"
 			);
 
-			// The decompositions must agree on *structure*:
-			// which rule instances are constrained, and by which characters.
-			// Wildcard placement within a value is compared separately below,
-			// since the engine tightens some values that composition leaves loose.
+			// The decompositions must agree on *structure*: which rule instances are constrained,
+			// and by which characters. Wildcard placement within a value is compared separately
+			// below, since the engine tightens some values that composition leaves loose.
 			let expected_set: BTreeSet<Vec<String>> =
 				BTreeSet::from_iter(expected.iter().map(structure_of));
 			let actual_set: BTreeSet<Vec<String>> =
@@ -319,10 +306,10 @@ fn decompose_never_drops_a_match() {
 				differing += 1;
 			}
 
-			// Never *tighter* than the engine: composition tightens a capture's padding
-			// to what the rule can use, and over-tightening would silently drop matches.
-			// So wherever the two agree on structure, each capture value composition reports
-			// must cover (glob-contain) the engine's.
+			// Never *tighter* than the engine: composition tightens a capture's padding to what the
+			// rule can use, and over-tightening would silently drop matches. So wherever the two
+			// agree on structure, each capture value composition reports must cover (glob-contain)
+			// the engine's.
 			for engine in expected.iter() {
 				for composed in actual.iter() {
 					if structure_of(engine) != structure_of(composed) {
@@ -382,9 +369,9 @@ fn decompose_never_drops_a_match() {
 
 /// Whether every string the glob `specific` matches is also matched by `general`.
 ///
-/// Containment for `*`-only globs: `general` must match `specific` with each `*` of
-/// `specific` read as one fresh symbol that only a `*` of `general` can consume.
-/// Values here contain no escapes (the test alphabet has no `*` or `\\` literals).
+/// Containment for `*`-only globs: `general` must match `specific` with each `*` of `specific` read
+/// as one fresh symbol that only a `*` of `general` can consume. Values here contain no escapes
+/// (the test alphabet has no `*` or `\\` literals).
 fn glob_contains(general: &str, specific: &str) -> bool {
 	const FRESH: char = '\u{0}';
 	let pattern: Vec<char> = general.chars().collect::<Vec<_>>();
@@ -408,15 +395,13 @@ fn glob_matches(pattern: &[char], text: &[char]) -> bool {
 
 /// A static sub-query's value must be satisfiable by the text it describes.
 ///
-/// The structural comparison in [`decompose_never_drops_a_match`] strips wildcards,
-/// so it cannot see *where* they sit --
-/// and a value like `'*ab'` for the text `abcdef` names exactly the right
-/// characters while asserting something false, namely that the text ends in `ab`.
-/// A consumer that takes the reported value at face value would find it matches nothing.
+/// The structural comparison in [`decompose_never_drops_a_match`] strips wildcards, so it cannot
+/// see *where* they sit -- and a value like `'*ab'` for the text `abcdef` names exactly the right
+/// characters while asserting something false, namely that the text ends in `ab`. A consumer that
+/// takes the reported value at face value would find it matches nothing.
 ///
-/// Pure-static shapes make the check unambiguous:
-/// the shape has exactly one part,
-/// so an interpretation's single static sub-query must glob-match the whole shape text.
+/// Pure-static shapes make the check unambiguous: the shape has exactly one part, so an
+/// interpretation's single static sub-query must glob-match the whole shape text.
 #[test]
 fn static_leaf_query_values_are_satisfiable() {
 	let spec: ParsingSpec = test_spec();
@@ -474,17 +459,12 @@ fn static_leaf_query_values_are_satisfiable() {
 }
 
 /// A run crossing a rule immediately followed by *another rule* has no fixed boundary to pin its
-/// split, so every split must be tried.
-/// A previous implementation capped those candidates at
-/// `MAX_UNPINNED_SPLITS` and silently dropped the rest,
-/// rejecting shapes it merely could not place.
+/// split, so every split must be tried. A previous implementation capped those candidates at
+/// `MAX_UNPINNED_SPLITS` and silently dropped the rest, rejecting shapes it merely could not place.
 ///
-/// Here `r2` must contribute exactly 9 characters as a *middle* piece --
-/// more than the cap of 8 --
-/// so the old code found no placement and reported the shape impossible,
-/// while the engine matched.
-/// The table must instead be treated as incomplete,
-/// so the caller falls back to the engine.
+/// Here `r2` must contribute exactly 9 characters as a *middle* piece -- more than the cap of 8 --
+/// so the old code found no placement and reported the shape impossible, while the engine matched.
+/// The table must instead be treated as incomplete, so the caller falls back to the engine.
 #[test]
 fn middle_split_longer_than_the_candidate_cap_still_matches() {
 	let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
@@ -505,17 +485,16 @@ fn middle_split_longer_than_the_candidate_cap_still_matches() {
 
 	// The engine finds the match; `r2` takes all 9 letters.
 	assert!(!engine.is_empty(), "the engine should match this shape");
-	// `decompose` must not drop it.
-	// An incomplete table makes it defer to the engine,
-	// so the two agree exactly.
+	// `decompose` must not drop it. An incomplete table makes it defer to the engine, so the two
+	// agree exactly.
 	assert_eq!(
 		engine, actual,
 		"decompose disagrees with the engine: shape={shape:?} query={query_text:?}"
 	);
 }
 
-/// The same hazard, exercised through several shapes and query lengths around the cap,
-/// so a fix that merely shifts the boundary cannot pass.
+/// The same hazard, exercised through several shapes and query lengths around the cap, so a fix
+/// that merely shifts the boundary cannot pass.
 #[test]
 fn adjacent_rule_chains_are_never_falsely_rejected() {
 	let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
@@ -573,18 +552,14 @@ fn adjacent_rule_chains_are_never_falsely_rejected() {
 
 /// The engine path must agree with composition on **unanchored** queries, including the tail.
 ///
-/// This exercises the contract that replaced the `TO_END` / `WILDCARD_END` const parameters.
-/// The intersection now always runs to the end of the shape it is given,
-/// so an unanchored query carries a real trailing `.*`;
-/// the shape is instead cut down beforehand,
-/// and whatever that cut removed has to be reported the same way the full shape would have
-/// reported it.
+/// This exercises the contract that replaced the `TO_END` / `WILDCARD_END` const parameters. The
+/// intersection now always runs to the end of the shape it is given, so an unanchored query carries
+/// a real trailing `.*`; the shape is instead cut down beforehand, and whatever that cut removed
+/// has to be reported the same way the full shape would have reported it.
 ///
-/// `%r2%` is `[a-z]{9}`,
-/// which makes `PlacementTable::compute` return `None` for these queries (the unpinned-split cap),
-/// forcing the engine path --
-/// so the comparison below is genuinely engine vs. engine-free,
-/// rather than two spellings of the same code.
+/// `%r2%` is `[a-z]{9}`, which makes `PlacementTable::compute` return `None` for these queries (the
+/// unpinned-split cap), forcing the engine path -- so the comparison below is genuinely engine vs.
+/// engine-free, rather than two spellings of the same code.
 #[test]
 fn engine_fallback_agrees_on_unanchored_queries() {
 	let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
@@ -622,13 +597,11 @@ fn engine_fallback_agrees_on_unanchored_queries() {
 				 engine={engine:?}\n  actual={actual:?}"
 			);
 
-			// Compared structurally, for the same reason as `decompose_never_drops_a_match`:
-			// the two may pad a capture differently
-			// (`*aaa*` vs `aaa`, equivalent when the rule is fixed-width)
-			// while describing the same decomposition.
-			// What must agree is which parts are constrained and by which characters --
-			// in particular that the *number* of sub-queries matches,
-			// which is what the trailing-tail handling decides.
+			// Compared structurally, for the same reason as `decompose_never_drops_a_match`: the
+			// two may pad a capture differently (`*aaa*` vs `aaa`, equivalent when the rule is
+			// fixed-width) while describing the same decomposition. What must agree is which parts
+			// are constrained and by which characters -- in particular that the *number* of
+			// sub-queries matches, which is what the trailing-tail handling decides.
 			let expected_set: BTreeSet<Vec<String>> =
 				BTreeSet::from_iter(engine.iter().map(structure_of));
 			let actual_set: BTreeSet<Vec<String>> =

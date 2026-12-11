@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() -> Result<(), Box<dyn Error>> {
-	// By default, Cargo re-runs the build script (and consequently the build)
-	// if any file within the package is changed.
+	// By default, Cargo re-runs the build script (and consequently the build) if any file within
+	// the package is changed.
 	//
 	// <https://doc.rust-lang.org/cargo/reference/build-scripts.html#change-detection>
 	println!("cargo:rerun-if-changed=build.rs");
@@ -19,8 +19,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 		eprintln!("[build.rs] error generating C bindings: {err}");
 	}
 
-	// Try to format the generated CXX bindings;
-	// ignore errors so it doesn't choke the build.
+	// Try to format the generated CXX bindings; ignore errors so it doesn't choke the build.
 	// let _: Result<_, _> = Command::new("task")
 	// 	.arg("--force")
 	// 	.arg("lint:fix-cpp-format-log-surgeon")

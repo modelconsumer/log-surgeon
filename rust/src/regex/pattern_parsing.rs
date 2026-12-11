@@ -95,12 +95,12 @@ impl<'a> RegexParsingError<'a> {
 }
 
 impl AnchoredRegex {
-	/// Like [`Regex::from_pattern_with_placeholders`],
-	/// but for a (potentially) anchored regex/pattern.
+	/// Like [`Regex::from_pattern_with_placeholders`], but for a (potentially) anchored
+	/// regex/pattern.
 	///
-	/// The parsed expression is implicitly wrapped in a [`Regex::Capture`] named `base_name`
-	/// (the root rule name), so that captures are numbered uniformly and the root rule itself
-	/// has a [`CaptureInfo`] entry (id `0`).
+	/// The parsed expression is implicitly wrapped in a [`Regex::Capture`] named `base_name` (the
+	/// root rule name), so that captures are numbered uniformly and the root rule itself has a
+	/// [`CaptureInfo`] entry (id `0`).
 	pub fn from_pattern_with_placeholders<T>(
 		mut pattern: &str,
 		base_name: Arc<str>,
@@ -172,13 +172,12 @@ impl AnchoredRegex {
 	}
 }
 
-/// See the [Parsing Specification File document][parsing-spec-file]
-/// for more details on regex syntax and semantics.
+/// See the [Parsing Specification File document][parsing-spec-file] for more details on regex
+/// syntax and semantics.
 ///
-/// In summary, a regular expression is composed of terms
-/// ([`parse_term`] and [`parse_parenthesized`])
-/// and operators to recursively combine subexpressions;
-/// from highest to lowest precedence:
+/// In summary, a regular expression is composed of terms ([`parse_term`] and
+/// [`parse_parenthesized`]) and operators to recursively combine subexpressions; from highest to
+/// lowest precedence:
 ///
 /// - suffixed repetition operators ([`parse_suffixed`]),
 /// - concatenation ([`parse_sequence`]), and
@@ -188,9 +187,9 @@ impl AnchoredRegex {
 /// [parsing-spec-file]:
 /// https://github.com/y-scope/log-surgeon/tree/log-mechanic/rust/docs/parsing-specification.md
 impl Regex {
-	/// Parse an unanchored regex pattern.
-	/// Replaces placeholders with their subexpressions and numbers captures starting at `1`
-	/// (`0` is reserved for the implicit root capture of an [`AnchoredRegex`]).
+	/// Parse an unanchored regex pattern. Replaces placeholders with their subexpressions and
+	/// numbers captures starting at `1` (`0` is reserved for the implicit root capture of an
+	/// [`AnchoredRegex`]).
 	pub fn from_pattern_with_placeholders<T>(
 		pattern: &str,
 		lookup: &mut T,
@@ -266,8 +265,8 @@ impl Regex {
 		}
 	}
 
-	/// Short form of [`Regex::from_pattern_with_placeholders`] for writing tests;
-	/// parses non-nullable patterns without placeholders.
+	/// Short form of [`Regex::from_pattern_with_placeholders`] for writing tests; parses
+	/// non-nullable patterns without placeholders.
 	pub fn from_pattern(pattern: &str) -> Result<Self, RegexError> {
 		Self::from_pattern_with_placeholders(pattern, &mut ())?.ensure_not_nullable(pattern)
 	}
@@ -337,9 +336,9 @@ impl Regex {
 		Some(total)
 	}
 
-	/// Returns `Ok(self)` if the pattern does not accept the empty string,
-	/// and a [`RegexError`] with [`RegexErrorKind::NullableExpression`]
-	/// with minimal nullable (sub)expression per [`Regex::is_nullable`] otherwise.
+	/// Returns `Ok(self)` if the pattern does not accept the empty string, and a [`RegexError`]
+	/// with [`RegexErrorKind::NullableExpression`] with minimal nullable (sub)expression per
+	/// [`Regex::is_nullable`] otherwise.
 	fn ensure_not_nullable(self, pattern: &str) -> Result<Self, RegexError> {
 		if let Some(expr) = self.is_nullable() {
 			Err(RegexError {
@@ -370,17 +369,16 @@ impl RegexErrorKind {
 		NomErr::Failure(RegexParsingError::new(input, self))
 	}
 
-	/// Helper to create a "parser" that simply errors with this error kind.
-	/// Used in [`nom::branch::alt`] fallbacks to generate more intuitive error messages.
+	/// Helper to create a "parser" that simply errors with this error kind. Used in
+	/// [`nom::branch::alt`] fallbacks to generate more intuitive error messages.
 	fn diagnostic<'a, T>(self) -> impl Fn(&'a str) -> ParsingResult<'a, T> {
 		move |input| Err(self.clone().error(input))
 	}
 }
 
-/// Same as [`parse_to_end`], but possibly with an ending `$` anchor.
-/// Unlike the leading `^` anchor, it cannot be trivially stripped,
-/// since the pattern is parsed left to right
-/// (we don't know if a trailing `$` has been escaped or not without processing left to right).
+/// Same as [`parse_to_end`], but possibly with an ending `$` anchor. Unlike the leading `^` anchor,
+/// it cannot be trivially stripped, since the pattern is parsed left to right (we don't know if a
+/// trailing `$` has been escaped or not without processing left to right).
 fn parse_to_end_possibly_anchor(input: &str) -> ParsingResult<'_, (Regex, bool)> {
 	let (input, regex): (&str, Regex) = parse_alternation(input)?;
 
@@ -393,8 +391,8 @@ fn parse_to_end_possibly_anchor(input: &str) -> ParsingResult<'_, (Regex, bool)>
 	}
 }
 
-/// See comment on [`parse_alternation`] and [`parse_sequence`] on swallowed errors;
-/// reproduce [`RegexErrorKind::InvalidTerm`] errors if not at end of input.
+/// See comment on [`parse_alternation`] and [`parse_sequence`] on swallowed errors; reproduce
+/// [`RegexErrorKind::InvalidTerm`] errors if not at end of input.
 fn parse_to_end(input: &str) -> ParsingResult<'_, Regex> {
 	let (input, regex): (&str, Regex) = parse_alternation(input)?;
 
@@ -405,15 +403,14 @@ fn parse_to_end(input: &str) -> ParsingResult<'_, Regex> {
 	Ok((input, regex))
 }
 
-/// A non-empty "list" of [`parse_sequence`]s, separated by bar `|`s.
-/// Note that the first sequence is required (by non-emptiness),
-/// and if a bar `|` is encountered, another sequence is necessarily expected.
+/// A non-empty "list" of [`parse_sequence`]s, separated by bar `|`s. Note that the first sequence
+/// is required (by non-emptiness), and if a bar `|` is encountered, another sequence is necessarily
+/// expected.
 ///
-/// `parse_alternation` is called at the top level by [`parse_to_end`],
-/// and inside parentheses by [`parse_parenthesized`].
-/// The former (re)produces [`RegexErrorKind::InvalidTerm`] swallowed inside [`parse_sequence`]
-/// if not at end of input,
-/// and the latter will produce a [`RegexErrorKind::ExpectedClose`] if not terminated properly.
+/// `parse_alternation` is called at the top level by [`parse_to_end`], and inside parentheses by
+/// [`parse_parenthesized`]. The former (re)produces [`RegexErrorKind::InvalidTerm`] swallowed
+/// inside [`parse_sequence`] if not at end of input, and the latter will produce a
+/// [`RegexErrorKind::ExpectedClose`] if not terminated properly.
 fn parse_alternation(mut input: &str) -> ParsingResult<'_, Regex> {
 	use nom::combinator::cut;
 	use nom::combinator::opt;
@@ -421,10 +418,9 @@ fn parse_alternation(mut input: &str) -> ParsingResult<'_, Regex> {
 	let mut items: Vec<Regex> = Vec::new();
 
 	loop {
-		// Cut: Any time we're "trying" to parse an alternation,
-		// we necessarily are expecting at least one item;
-		// and, the loop only continues if we parsed a bar '|',
-		// so we're looking for another item.
+		// Cut: Any time we're "trying" to parse an alternation, we necessarily are expecting at
+		// least one item; and, the loop only continues if we parsed a bar '|', so we're looking for
+		// another item.
 		let sequence: Regex;
 		(input, sequence) = cut(parse_sequence).parse(input)?;
 
@@ -445,21 +441,18 @@ fn parse_alternation(mut input: &str) -> ParsingResult<'_, Regex> {
 	}
 }
 
-/// A non-empty "list" of [`parse_suffixed`]s;
-/// unlike [`parse_alternation`], there's no explicit separator/joining character,
-/// so beyond the first `parse_suffixed`,
-/// the list is terminated once `parse_suffixed` fails,
-/// and the error is swallowed.
+/// A non-empty "list" of [`parse_suffixed`]s; unlike [`parse_alternation`], there's no explicit
+/// separator/joining character, so beyond the first `parse_suffixed`, the list is terminated once
+/// `parse_suffixed` fails, and the error is swallowed.
 ///
-/// Note that we can't "peek" to check if we're at the end of input,
-/// since we don't know if we're inside a parenthesized expression
-/// (followed by a closing parentheses),
-/// or at the top level (followed by end of input).
+/// Note that we can't "peek" to check if we're at the end of input, since we don't know if we're
+/// inside a parenthesized expression (followed by a closing parentheses), or at the top level
+/// (followed by end of input).
 fn parse_sequence(input: &str) -> ParsingResult<'_, Regex> {
 	use nom::combinator::cut;
 
-	// Cut: Any time we're "trying" to parse a sequence,
-	// we necessarily are expecting at least one item.
+	// Cut: Any time we're "trying" to parse a sequence, we necessarily are expecting at least one
+	// item.
 	let (mut input, first): (&str, Regex) = cut(parse_suffixed).parse(input)?;
 
 	let mut items: Vec<Regex> = vec![first];
@@ -604,17 +597,16 @@ fn parse_capture(input: &str) -> ParsingResult<'_, Regex> {
 	let name: Arc<str> = Arc::from(name);
 
 	if input.starts_with(')') {
-		// This function is called from [`parse_parenthesized`] inside a [`surrounded_cut`];
-		// we do not consume the opening or closing parentheses here,
-		// as those are consumed by [`surrounded_cut`].
-		// Instead, "peek" for the closing parenthesis to determine if we are an empty capture,
-		// indicating a regex placeholder.
+		// This function is called from [`parse_parenthesized`] inside a [`surrounded_cut`]; we do
+		// not consume the opening or closing parentheses here, as those are consumed by
+		// [`surrounded_cut`]. Instead, "peek" for the closing parenthesis to determine if we are an
+		// empty capture, indicating a regex placeholder.
 		//
-		// We can't just "try" the [`parse_alternation`],
-		// since that may fail for other reasons than empty input.
+		// We can't just "try" the [`parse_alternation`], since that may fail for other reasons than
+		// empty input.
 		//
-		// Note: There is a [`nom::combinator::peek`] combinator,
-		// but it's arguably easier to read like this.
+		// Note: There is a [`nom::combinator::peek`] combinator, but it's arguably easier to read
+		// like this.
 
 		Ok((
 			input,
@@ -735,9 +727,8 @@ fn parse_bracketed_item(original_input: &str) -> ParsingResult<'_, Vec<(char, ch
 						Err(RegexErrorKind::EscapeClassInBracketRange.fail(original_input))
 					}
 				} else {
-					// Cases like `[\d-`.
-					// Not an explicit here (as in the other branches);
-					// farther up we'll return [`RegexErrorKind::ExpectedClose`] instead.
+					// Cases like `[\d-`. Not an explicit here (as in the other branches); farther
+					// up we'll return [`RegexErrorKind::ExpectedClose`] instead.
 					Ok((input, items))
 				}
 			},
@@ -798,8 +789,8 @@ fn parse_literal_char_in_bracketed_expression(input: &str) -> ParsingResult<'_, 
 			.map(Some),
 		parse_escaped_character.map(Some),
 		value(None, peek(parse_char::<']'>)),
-		// This branch is for a more intuitive [`RegexErrorKind::ExpectedClose`] error,
-		// as opposed to `ExpectedLiteralInBracketedExpression` for a pattern like `[abc`.
+		// This branch is for a more intuitive [`RegexErrorKind::ExpectedClose`] error, as opposed
+		// to `ExpectedLiteralInBracketedExpression` for a pattern like `[abc`.
 		value(None, eof),
 		|input| Err(RegexErrorKind::ExpectedLiteralInBracketedExpression.fail(input)),
 	))
@@ -838,8 +829,7 @@ fn parse_standard_escape(input: &str) -> ParsingResult<'_, Term> {
 
 	let mut chars: Chars<'_> = input.chars();
 
-	// We use the NUL character as a marker/equivalent to EOF;
-	// it's not a valid escape character,
+	// We use the NUL character as a marker/equivalent to EOF; it's not a valid escape character,
 	// and will be caught in the default branch of the `match` block below.
 	let ch: char = chars.next().unwrap_or('\0');
 
@@ -874,8 +864,8 @@ fn parse_standard_escape(input: &str) -> ParsingResult<'_, Term> {
 // =======================================
 
 fn parse_capture_name(original_input: &str) -> ParsingResult<'_, &str> {
-	// Don't error here if we didn't find a closing `>`;
-	// let the caller return [`RegexErrorKind::ExpectedClose`].
+	// Don't error here if we didn't find a closing `>`; let the caller return
+	// [`RegexErrorKind::ExpectedClose`].
 	let pos: usize = original_input.find('>').unwrap_or(original_input.len());
 	let (name, input): (&str, &str) = original_input.split_at(pos);
 

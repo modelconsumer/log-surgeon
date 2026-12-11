@@ -95,9 +95,9 @@ fn nibble_sets() {
 
 #[test]
 fn nibble_merge_superset_is_checked_by_contains() {
-	// A set needing more than NUM_CLASSES distinct row masks (16 rows, mixed masks)
-	// merges classes in `from_bytes`; `contains` then over-approximates, and callers
-	// distinguish members via `contains` at build time.
+	// A set needing more than NUM_CLASSES distinct row masks (16 rows, mixed masks) merges classes
+	// in `from_bytes`; `contains` then over-approximates, and callers distinguish members via
+	// `contains` at build time.
 	let members: Vec<u8> = (0..16u8).map(|hi| (hi << 4) | hi).collect();
 	let set: ByteSet = ByteSet::from_bytes(members.iter().copied());
 	assert!(matches!(set, ByteSet::Nibbles { .. }));
@@ -122,8 +122,8 @@ fn differential_random() {
 		members.sort_unstable();
 		members.dedup();
 		let set: ByteSet = ByteSet::from_bytes(members.iter().copied());
-		// `contains` may over-approximate (nibble merging), but `find_in` must be exact:
-		// assert exactly that the first `contains` hit is a member.
+		// `contains` may over-approximate (nibble merging), but `find_in` must be exact: assert
+		// exactly that the first `contains` hit is a member.
 		for byte in 0..=255u8 {
 			if set.contains(byte) {
 				assert!(

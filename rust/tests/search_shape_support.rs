@@ -1,14 +1,12 @@
 //! Which shapes `search_by_log_shapes` supports, and what it does with the rest.
 //!
 //! A shape is **supported** when every variable names a rule the spec defines and that rule is a
-//! leaf.
-//! Unsupported shapes are a programming error, not a condition to recover from,
-//! so the search panics with a message naming the shape and rule
-//! rather than silently answering differently from the engine.
+//! leaf. Unsupported shapes are a programming error, not a condition to recover from, so the search
+//! panics with a message naming the shape and rule rather than silently answering differently from
+//! the engine.
 //!
-//! A shape with *no* variables (pure static text) is supported:
-//! its text is exactly what a query must reproduce,
-//! which placement and composition already handle.
+//! A shape with *no* variables (pure static text) is supported: its text is exactly what a query
+//! must reproduce, which placement and composition already handle.
 
 use log_surgeon::parsing_spec::ParsingSpec;
 use log_surgeon::parsing_spec::ParsingSpecBuilder;
@@ -67,9 +65,8 @@ fn pure_static_shapes_are_supported() {
 	assert!(search(&spec, "*missing*", shape).is_empty());
 }
 
-/// The empty shape is pure static text of length zero.
-/// It is supported, matches only the empty message,
-/// and the engine agrees with composition instead of underflowing on `parts.len() - 1`.
+/// The empty shape is pure static text of length zero. It is supported, matches only the empty
+/// message, and the engine agrees with composition instead of underflowing on `parts.len() - 1`.
 #[test]
 fn empty_shape_is_supported() {
 	let spec: ParsingSpec = test_spec();
@@ -134,11 +131,9 @@ fn pure_static_matches_the_engine() {
 			let expected: Vec<Interpretation> =
 				query.interpretations_for_log_shape_via_engine(&spec, shape);
 
-			// Compared with wildcards stripped:
-			// the engine pins some values more tightly (`a*`) than
-			// composition leaves them (`*a`),
-			// and both describe the same decomposition.
-			// This mirrors the comparison in `decompose_differential.rs`.
+			// Compared with wildcards stripped: the engine pins some values more tightly (`a*`)
+			// than composition leaves them (`*a`), and both describe the same decomposition. This
+			// mirrors the comparison in `decompose_differential.rs`.
 			let rendered = |xs: &[Interpretation]| {
 				xs.iter()
 					.map(|x| {
@@ -178,9 +173,8 @@ fn leaf_capture_reference_is_supported() {
 	);
 }
 
-/// A variable naming a rule with nested captures is unsupported:
-/// it would have to report the inner captures,
-/// which the decomposition does not carry.
+/// A variable naming a rule with nested captures is unsupported: it would have to report the inner
+/// captures, which the decomposition does not carry.
 #[test]
 #[should_panic(expected = "references non-leaf rule")]
 fn non_leaf_variable_panics() {
@@ -188,10 +182,9 @@ fn non_leaf_variable_panics() {
 	let _ = search(&spec, "*123*", "%blockID%");
 }
 
-/// `search_by_name` is a *different* entry point and has no such restriction:
-/// it searches a rule by name directly
-/// and reports the nested captures the engine finds.
-/// Only the log-shape decomposition needs leaf references.
+/// `search_by_name` is a *different* entry point and has no such restriction: it searches a rule by
+/// name directly and reports the nested captures the engine finds. Only the log-shape decomposition
+/// needs leaf references.
 #[test]
 fn non_leaf_name_is_still_supported_by_search_by_name() {
 	let spec: ParsingSpec = test_spec();
@@ -225,8 +218,8 @@ fn undefined_variable_panics() {
 	let _ = search(&spec, "*x*", "%nonexistent%");
 }
 
-/// An unsupported shape must fail the whole call even when other shapes are valid,
-/// and must do so before any results are produced -- not part-way through the list.
+/// An unsupported shape must fail the whole call even when other shapes are valid, and must do so
+/// before any results are produced -- not part-way through the list.
 #[test]
 #[should_panic(expected = "references non-leaf rule")]
 fn unsupported_shape_fails_the_whole_call_early() {

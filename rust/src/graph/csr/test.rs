@@ -75,8 +75,7 @@ fn every_edge_is_preserved() {
 
 #[test]
 fn out_of_order_edges_are_reordered() {
-	// The first edge belongs to vertex 1, so building vertex 0's bucket
-	// must displace it.
+	// The first edge belongs to vertex 1, so building vertex 0's bucket must displace it.
 	let edges: Vec<(usize, usize, u32)> = vec![(1, 0, 10), (0, 1, 1)];
 	let csr: Csr<u32> = Csr::build(2, edges.iter().copied());
 

@@ -84,9 +84,9 @@ fn splits_a_query_into_runs() {
 	assert!(!runs[0].anchored_start);
 	assert!(!runs[0].anchored_end);
 
-	// A wildcard-only query has no runs at all, so it constrains nothing;
-	// so does the empty query, which constrains everything -- the runs cannot tell them apart,
-	// which is why anchoring is stored on the [`Query`], not on its runs.
+	// A wildcard-only query has no runs at all, so it constrains nothing; so does the empty query,
+	// which constrains everything -- the runs cannot tell them apart, which is why anchoring is
+	// stored on the [`Query`], not on its runs.
 	assert!(decomposed("*").1.is_empty());
 	assert!(decomposed("").1.is_empty());
 }
@@ -122,10 +122,9 @@ fn run_straddling_a_rule_and_following_text() {
 #[test]
 fn run_straddling_text_then_rule_is_found_from_the_text_side() {
 	let spec: ParsingSpec = test_spec();
-	// `x12` has `x` in static text and `12` in the rule.
-	// The straddle search starts from a rule,
-	// so this direction is represented by the *rule* supplying a trailing piece;
-	// check the run is placeable.
+	// `x12` has `x` in static text and `12` in the rule. The straddle search starts from a rule, so
+	// this direction is represented by the *rule* supplying a trailing piece; check the run is
+	// placeable.
 	let (model, _, table) = table_for(&spec, "x%digits%y", "*x12*");
 	assert!(
 		!table.is_impossible(),
@@ -137,12 +136,12 @@ fn run_straddling_text_then_rule_is_found_from_the_text_side() {
 #[test]
 fn positional_identity_distinguishes_two_instances_of_one_rule() {
 	let spec: ParsingSpec = test_spec();
-	// The key requirement: `A%foo%B%foo%C` has two `foo` instances,
-	// and a placement must say *which*.
+	// The key requirement: `A%foo%B%foo%C` has two `foo` instances, and a placement must say
+	// *which*.
 	let (_, _, table) = table_for(&spec, "A%word%B%word%C", "*qq*");
 	let placements: Vec<String> = rendered(&table, 0);
-	// Parts 1 and 3 are the two rule instances;
-	// both are valid placements and are reported distinctly.
+	// Parts 1 and 3 are the two rule instances; both are valid placements and are reported
+	// distinctly.
 	assert!(
 		placements.contains(&"1:<qq>".to_owned()),
 		"got {placements:?}"
@@ -187,8 +186,8 @@ fn runs_must_compose_in_order() {
 #[test]
 fn two_runs_may_share_one_rule() {
 	let spec: ParsingSpec = test_spec();
-	// `*1*2*` can both sit inside the same digits rule,
-	// since a rule can emit text between the runs.
+	// `*1*2*` can both sit inside the same digits rule, since a rule can emit text between the
+	// runs.
 	let (model, _, table) = table_for(&spec, "id=%digits%", "*1*2*");
 	assert!(!table.is_impossible());
 	assert!(
@@ -216,14 +215,13 @@ fn anchored_run_must_start_at_the_shape_start() {
 #[test]
 fn static_text_occurrence_is_required_verbatim() {
 	let spec: ParsingSpec = test_spec();
-	// `hello` is both a substring of the static text *and* a word the rule can emit,
-	// so both placements are reported:
-	// the run does not "have" to be in the variable, but it may be.
+	// `hello` is both a substring of the static text *and* a word the rule can emit, so both
+	// placements are reported: the run does not "have" to be in the variable, but it may be.
 	let (_, _, table) = table_for(&spec, "hello %word%", "*hello*");
 	assert_eq!(vec!["0:'hello'", "1:<hello>"], rendered(&table, 0));
 
-	// `hellp` is not in the static text, but `%word%` is `[a-z]+`,
-	// so only the rule placement remains.
+	// `hellp` is not in the static text, but `%word%` is `[a-z]+`, so only the rule placement
+	// remains.
 	let (_, _, table) = table_for(&spec, "hello %word%", "*hellp*");
 	assert_eq!(vec!["1:<hellp>"], rendered(&table, 0));
 
@@ -279,8 +277,8 @@ fn a_run_passes_through_a_nullable_variable() {
 #[test]
 fn repeated_characters_do_not_blow_the_placement_cap() {
 	let spec: ParsingSpec = test_spec();
-	// Every offset of the banner is an occurrence of `==`,
-	// but interior occurrences are interchangeable, so only a few are kept.
+	// Every offset of the banner is an occurrence of `==`, but interior occurrences are
+	// interchangeable, so only a few are kept.
 	let shape: String = format!("%word% {} end", "=".repeat(4 * MAX_PLACEMENTS_PER_RUN));
 
 	let (_, _, table) = table_for(&spec, &shape, "*==*");
@@ -299,21 +297,19 @@ fn repeated_characters_do_not_blow_the_placement_cap() {
 	);
 }
 
-/// Rows are computed left to right; a run's placements in a static part depend on where
-/// the previous run can leave off there. `*a*aa*` against `aaaa` must place the second
-/// run past the first, so that an infeasible composition is not suggested
-/// and a feasible one is still found.
+/// Rows are computed left to right; a run's placements in a static part depend on where the
+/// previous run can leave off there. `*a*aa*` against `aaaa` must place the second run past the
+/// first, so that an infeasible composition is not suggested and a feasible one is still found.
 #[test]
 fn placement_rows_are_relative_to_the_previous_run() {
 	let spec: ParsingSpec = test_spec();
 	let (model, _, table) = table_for(&spec, "aaaa", "*a*aa*");
 
-	// The first run (`a`) has placements anywhere; the second (`aa`):
-	// every placement is reachable from some placement of the first run,
-	// *or* it is the boundary occurrence (`0`, the end) that a later run may still
-	// start at when entered from an earlier part -- entry `0` is always offered.
-	// Here only offsets that are reachable matter for composition; `Reachability`
-	// prunes the rest.
+	// The first run (`a`) has placements anywhere; the second (`aa`): every placement is reachable
+	// from some placement of the first run, *or* it is the boundary occurrence (`0`, the end) that
+	// a later run may still start at when entered from an earlier part -- entry `0` is always
+	// offered. Here only offsets that are reachable matter for composition; `Reachability` prunes
+	// the rest.
 	for placement in table.placements[1].iter() {
 		let reachable: bool = 0 == placement.start_offset
 			|| table.placements[0]
@@ -327,8 +323,8 @@ fn placement_rows_are_relative_to_the_previous_run() {
 	}
 	assert!(can_compose(&table, model.parts.len()));
 
-	// And when nothing fits *after* the earlier run, the later run has no placement
-	// in the part at all.
+	// And when nothing fits *after* the earlier run, the later run has no placement in the part at
+	// all.
 	let (_, _, table) = table_for(&spec, "aa", "*a*aaa*");
 	assert!(
 		table.placements[1].is_empty(),

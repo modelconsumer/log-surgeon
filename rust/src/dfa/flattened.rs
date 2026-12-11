@@ -6,13 +6,12 @@ use crate::parsing_spec::EncodingIdx;
 use crate::parsing_spec::RuleIdx;
 use crate::utils::utf8::lead_byte_of;
 
-/// Transition target states are stored as 16-bit values;
-/// if the MSB is set, the target state is accepting
-/// (has a non-`None` [`FlattenedDfa::accepts_for_rule`],
-/// so there are 15 bits for the target state index.
+/// Transition target states are stored as 16-bit values; if the MSB is set, the target state is
+/// accepting (has a non-`None` [`FlattenedDfa::accepts_for_rule`], so there are 15 bits for the
+/// target state index.
 ///
-/// This lets the hot loop test acceptance with a single load (the transition itself)
-/// instead of a second dependent load into `accepts_for_rule` for every character.
+/// This lets the hot loop test acceptance with a single load (the transition itself) instead of a
+/// second dependent load into `accepts_for_rule` for every character.
 const ACCEPTING_BIT: u16 = 1 << (u16::BITS - 1);
 const STATE_MASK: u16 = !ACCEPTING_BIT;
 
@@ -20,30 +19,28 @@ const _: () = {
 	assert!(STATE_MASK == i16::MAX as u16);
 };
 
-/// A dense table representation of a DFA (untagged);
-/// a "struct of arrays" for improved data locality accessing transitions.
+/// A dense table representation of a DFA (untagged); a "struct of arrays" for improved data
+/// locality accessing transitions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FlattenedDfa {
 	all_intervals: Vec<Interval<u32>>,
 	accepts_for_rule: Vec<Option<(RuleIdx, Option<EncodingIdx>)>>,
-	/// Flattened `states.len() * 0x80` table of encoded transitions for ASCII bytes,
-	/// indexed by `state * 0x80 + byte`.
+	/// Flattened `states.len() * 0x80` table of encoded transitions for ASCII bytes, indexed by
+	/// `state * 0x80 + byte`.
 	///
-	/// Encoded values: target state index in the low bits,
-	/// plus [`ACCEPTING_BIT`] if the target state is accepting.
+	/// Encoded values: target state index in the low bits, plus [`ACCEPTING_BIT`] if the target
+	/// state is accepting.
 	///
-	/// `0`, normally indexing to the start state, means "no transition",
-	/// since by construction there are no transitions to the start state.
+	/// `0`, normally indexing to the start state, means "no transition", since by construction
+	/// there are no transitions to the start state.
 	///
-	/// It would make more sense to store these as `Vec<[u16; 0x80]>`,
-	/// but Serde chokes on arrays...
+	/// It would make more sense to store these as `Vec<[u16; 0x80]>`, but Serde chokes on arrays...
 	/// <https://github.com/serde-rs/serde/issues/1937>.
 	ascii_transitions: Vec<u16>,
 	non_ascii_transitions: Vec<u16>,
 }
 
-/// A leftmost-longest match over all rules, as returned by
-/// [`FlattenedDfa::execute_leftmost`].
+/// A leftmost-longest match over all rules, as returned by [`FlattenedDfa::execute_leftmost`].
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct LeftmostMatch {
 	pub rule_idx: RuleIdx,
@@ -59,20 +56,19 @@ pub struct LeftmostMatch {
 pub struct LeftmostScratch {
 	/// Live `(start position, state)` threads, sorted by ascending start position.
 	threads: Vec<(usize, u16)>,
-	/// `stamps[s] == next_mark - 1` iff a live thread occupies state `s` at the current
-	/// position. Two threads in the same state at the same position are equivalent,
-	/// so only the earliest-start one is kept (earliest start wins).
+	/// `stamps[s] == next_mark - 1` iff a live thread occupies state `s` at the current position.
+	/// Two threads in the same state at the same position are equivalent, so only the
+	/// earliest-start one is kept (earliest start wins).
 	///
-	/// `next_mark` only ever increases,
-	/// so stale entries (from earlier positions or earlier calls) never collide
-	/// with the current position's mark.
+	/// `next_mark` only ever increases, so stale entries (from earlier positions or earlier calls)
+	/// never collide with the current position's mark.
 	stamps: Vec<usize>,
 	next_mark: usize,
 }
 
 impl Tdfa {
-	/// Panics if the number of states is greater than [`STATE_MASK`]
-	/// (`2 ** 15` or approximately 32k states as of 2026-10-06).
+	/// Panics if the number of states is greater than [`STATE_MASK`] (`2 ** 15` or approximately
+	/// 32k states as of 2026-10-06).
 	pub fn flatten(&self) -> FlattenedDfa {
 		assert!(
 			self.states.len() <= usize::from(STATE_MASK),
@@ -132,23 +128,21 @@ impl Tdfa {
 }
 
 impl FlattenedDfa {
-	/// All bytes that can start a match when the lookbehind character is `lookbehind`
-	/// (the "startable" byte set for the prefilters of design B; exact).
+	/// All bytes that can start a match when the lookbehind character is `lookbehind` (the
+	/// "startable" byte set for the prefilters of design B; exact).
 	///
-	/// State 0's transitions are *lookbehind* transitions
-	/// (`^` = delimiter-only, else any char): `lookbehind` selects the post-anchor
-	/// state, so a non-delimiter `lookbehind` selects exactly the unanchored rules.
-	/// A byte is startable if that state has a transition on it;
-	/// non-ASCII chars are reported via their UTF-8 lead bytes
-	/// (lead bytes of same-length scalars advance monotonically,
-	/// so each fixed-length interval sub-range contributes a contiguous range).
+	/// State 0's transitions are *lookbehind* transitions (`^` = delimiter-only, else any char):
+	/// `lookbehind` selects the post-anchor state, so a non-delimiter `lookbehind` selects exactly
+	/// the unanchored rules. A byte is startable if that state has a transition on it; non-ASCII
+	/// chars are reported via their UTF-8 lead bytes (lead bytes of same-length scalars advance
+	/// monotonically, so each fixed-length interval sub-range contributes a contiguous range).
 	///
-	/// Exact as a set of lead bytes: a byte is reported iff some startable scalar starts
-	/// with it. Scalars sharing a lead byte are not distinguished;
-	/// the probe at a hit (running the DFA) does that.
+	/// Exact as a set of lead bytes: a byte is reported iff some startable scalar starts with it.
+	/// Scalars sharing a lead byte are not distinguished; the probe at a hit (running the DFA) does
+	/// that.
 	///
-	/// WARNING: the result never contains a UTF-8 continuation byte (`0x80..=0xBF`);
-	/// the lexer's scan relies on this (see [`crate::parsing_spec::ParsingSpec::scan`]).
+	/// WARNING: the result never contains a UTF-8 continuation byte (`0x80..=0xBF`); the lexer's
+	/// scan relies on this (see [`crate::parsing_spec::ParsingSpec::scan`]).
 	pub fn initial_bytes(&self, lookbehind: u32) -> Vec<u8> {
 		let Some(encoded) = self.lookup_next_state(0, lookbehind) else {
 			return Vec::new();
@@ -162,9 +156,9 @@ impl FlattenedDfa {
 				out.push(u8::try_from(byte).unwrap());
 			}
 		}
-		// Only the intervals this state has a transition on;
-		// `non_ascii_transitions` has one entry per interval, in `all_intervals` order.
-		// Never a continuation byte: `lead_byte_of` only yields lead bytes.
+		// Only the intervals this state has a transition on; `non_ascii_transitions` has one entry
+		// per interval, in `all_intervals` order. Never a continuation byte: `lead_byte_of` only
+		// yields lead bytes.
 		let intervals_per_state: usize = self.all_intervals.len();
 		let row_start: usize = state * intervals_per_state;
 		let row: &[u16] = &self.non_ascii_transitions[row_start..row_start + intervals_per_state];
@@ -193,9 +187,8 @@ impl FlattenedDfa {
 		input: &'input [u8],
 		last_was_delimited: u32,
 	) -> Option<MatchedRule<'input>> {
-		// The anchor transition's target may itself be accepting,
-		// but (matching [`Tdfa::execute_without_captures`])
-		// acceptance is only recorded while consuming input.
+		// The anchor transition's target may itself be accepting, but (matching
+		// [`Tdfa::execute_without_captures`]) acceptance is only recorded while consuming input.
 		let mut current_state: u16 = self.lookup_next_state(0, last_was_delimited)? & STATE_MASK;
 
 		let mut maybe_backup: Option<BackupState> = None;
@@ -204,26 +197,22 @@ impl FlattenedDfa {
 		let mut i: usize = 0;
 		while i < input.len() {
 			let b: u8 = input[i];
-			// `consumed` is recorded *before* advancing,
-			// so it holds the position of the character that led to the accepting state
-			// (matching `Tdfa::execute_without_captures`).
+			// `consumed` is recorded *before* advancing, so it holds the position of the character
+			// that led to the accepting state (matching `Tdfa::execute_without_captures`).
 			let (encoded, advance): (u16, usize) = if b < 0x80 {
-				// Fast path: ASCII bytes map directly into the per-state table,
-				// so we avoid UTF-8 decoding entirely.
-				// The table also encodes whether the target is accepting,
-				// saving a second lookup.
-				// SAFETY: `current_state` is always a valid state index
-				// (it comes from a masked transition value, or the anchor transition at the top),
-				// and `b < 0x80`.
+				// Fast path: ASCII bytes map directly into the per-state table, so we avoid UTF-8
+				// decoding entirely. The table also encodes whether the target is accepting, saving
+				// a second lookup. SAFETY: `current_state` is always a valid state index (it comes
+				// from a masked transition value, or the anchor transition at the top), and
+				// `b < 0x80`.
 				let encoded: u16 = unsafe {
 					*ascii_transitions
 						.get_unchecked(usize::from(current_state) * 0x80 + usize::from(b))
 				};
 				(encoded, 1)
 			} else {
-				// Non-ASCII: decode a single UTF-8 scalar.
-				// [`decode_scalar`] validates only the bytes of that scalar,
-				// so the cost does not depend on the remaining input length.
+				// Non-ASCII: decode a single UTF-8 scalar. [`decode_scalar`] validates only the
+				// bytes of that scalar, so the cost does not depend on the remaining input length.
 				let (ch, len): (char, usize) = crate::utils::utf8::decode_scalar(&input[i..]);
 				match self.lookup_next_state(current_state, u32::from(ch)) {
 					Some(encoded) => (encoded, len),
@@ -251,8 +240,8 @@ impl FlattenedDfa {
 
 		// Treat end-of-input as if a newline followed.
 		//
-		// (Note: skipped if the loop broke early on a failed transition,
-		// matching the `chain`-based iteration in [`Tdfa::execute_without_captures`].)
+		// (Note: skipped if the loop broke early on a failed transition, matching the `chain`-based
+		// iteration in [`Tdfa::execute_without_captures`].)
 		if (i == input.len())
 			&& let Some(encoded) = self.lookup_next_state(current_state, u32::from('\n'))
 		{
@@ -270,10 +259,9 @@ impl FlattenedDfa {
 
 		let backup: BackupState = maybe_backup?;
 
-		// SAFETY: the loop only advances past ASCII bytes (valid UTF-8 by definition)
-		// and past non-ASCII scalars that were just validated
-		// via [`crate::utils::utf8::decode_scalar`],
-		// so `input[..consumed]` is valid UTF-8.
+		// SAFETY: the loop only advances past ASCII bytes (valid UTF-8 by definition) and past
+		// non-ASCII scalars that were just validated via [`crate::utils::utf8::decode_scalar`], so
+		// `input[..consumed]` is valid UTF-8.
 		let lexeme: &'input str =
 			unsafe { std::str::from_utf8_unchecked(&input[..backup.consumed]) };
 
@@ -284,22 +272,20 @@ impl FlattenedDfa {
 		})
 	}
 
-	/// Leftmost-longest (grep semantics) search for a match starting at or after `pos`,
-	/// simulated "like an NFA" over this DFA; see `docs/leftmost-longest-lexing.md`.
+	/// Leftmost-longest (grep semantics) search for a match starting at or after `pos`, simulated
+	/// "like an NFA" over this DFA; see `docs/leftmost-longest-lexing.md`.
 	///
-	/// Threads (start position, DFA state) are spawned at every position from `pos`
-	/// up to and including the position just after the first `'\n'` at or after `pos`;
-	/// the lexer does not look for matches beginning past the current line.
-	/// (Live threads are not cut off by the spawn window:
-	/// a match starting inside it may span newlines.)
-	/// The spawn state is the start state's transition on the lookbehind character,
-	/// so `^`-anchored threads die immediately at any non-boundary position.
+	/// Threads (start position, DFA state) are spawned at every position from `pos` up to and
+	/// including the position just after the first `'\n'` at or after `pos`; the lexer does not
+	/// look for matches beginning past the current line. (Live threads are not cut off by the spawn
+	/// window: a match starting inside it may span newlines.) The spawn state is the start state's
+	/// transition on the lookbehind character, so `^`-anchored threads die immediately at any
+	/// non-boundary position.
 	///
-	/// Threads in the same state at the same position are merged, keeping the earliest
-	/// start, so the live set never exceeds the number of states.
-	/// As soon as a match is found, all threads with a later start are killed;
-	/// the surviving earliest-start threads run on,
-	/// so the result is (earliest start, longest end, first rule in spec order).
+	/// Threads in the same state at the same position are merged, keeping the earliest start, so
+	/// the live set never exceeds the number of states. As soon as a match is found, all threads
+	/// with a later start are killed; the surviving earliest-start threads run on, so the result is
+	/// (earliest start, longest end, first rule in spec order).
 	///
 	/// `char_before` is the character just before `pos`, or `'\n'` when `pos == 0`.
 	///
@@ -323,21 +309,20 @@ impl FlattenedDfa {
 
 		let mut maybe_match: Option<LeftmostMatch> = None;
 
-		// The position just after the first newline is the last viable start.
-		// `pos` itself is always viable, even at the start of a line
-		// (where the lookbehind is `'\n'`).
+		// The position just after the first newline is the last viable start. `pos` itself is
+		// always viable, even at the start of a line (where the lookbehind is `'\n'`).
 		let mut spawning_done: bool = false;
 
-		// The character just before the current scanning position,
-		// decoded once per position regardless of how many threads are live.
+		// The character just before the current scanning position, decoded once per position
+		// regardless of how many threads are live.
 		let mut prev: u32 = char_before;
 
 		const NEWLINE: u32 = 0xA; // u32::from('\n')
 
 		let mut i: usize = pos;
 		loop {
-			// Gap scanning: nothing alive, so a spawn attempt and its first step can
-			// share one iteration; instantly-dying spawns never touch the thread list.
+			// Gap scanning: nothing alive, so a spawn attempt and its first step can share one
+			// iteration; instantly-dying spawns never touch the thread list.
 			while threads.is_empty() {
 				if maybe_match.is_some() || i == input.len() || spawning_done {
 					// Nothing alive or spawnable can change the answer anymore.
@@ -373,16 +358,15 @@ impl FlattenedDfa {
 
 			// Stepping: advance every live thread on the same character.
 			//
-			// A fresh spawn is handled in the stepping paths below; `fresh` always has
-			// the latest start, so merging keeps the earlier-start thread.
+			// A fresh spawn is handled in the stepping paths below; `fresh` always has the latest
+			// start, so merging keeps the earlier-start thread.
 			while !threads.is_empty() {
 				let mut fresh: Option<(usize, u16)> = None;
 				if maybe_match.is_none() && !spawning_done && i < input.len() {
 					if let Some(encoded) = self.lookup_next_state(0, prev) {
-						// The spawn is dominated (an equal-or-earlier-start thread is
-						// already in this state) iff a live thread holds the same state:
-						// live threads at this position have start <= `i`,
-						// and only one spawn happens per position.
+						// The spawn is dominated (an equal-or-earlier-start thread is already in
+						// this state) iff a live thread holds the same state: live threads at this
+						// position have start <= `i`, and only one spawn happens per position.
 						let spawned: u16 = encoded & STATE_MASK;
 						if !threads.iter().any(|&(_, state)| state == spawned) {
 							fresh = Some((i, spawned));
@@ -394,8 +378,8 @@ impl FlattenedDfa {
 				}
 
 				if i == input.len() {
-					// End-of-input lookahead, matching [`FlattenedDfa::execute`]:
-					// a trailing `'\n'` lets end-anchored rules accept.
+					// End-of-input lookahead, matching [`FlattenedDfa::execute`]: a trailing `'\n'`
+					// lets end-anchored rules accept.
 					for &(start, state) in threads.iter().chain(&fresh) {
 						let Some(encoded) = self.lookup_next_state(state, NEWLINE) else {
 							continue;
@@ -415,8 +399,8 @@ impl FlattenedDfa {
 
 				match (threads.len(), fresh) {
 					(1, None) => {
-						// Fast path: with a single live thread there is nothing to merge,
-						// so the position stamps are not touched.
+						// Fast path: with a single live thread there is nothing to merge, so the
+						// position stamps are not touched.
 						let (start, state): (usize, u16) = threads[0];
 						if maybe_match.is_some_and(|m| start > m.start) {
 							threads.clear();
@@ -428,8 +412,8 @@ impl FlattenedDfa {
 						}
 					},
 					(1, Some(_)) | (2, None) => {
-						// Two total threads (counting `fresh`, always the latest start):
-						// merge with a direct target comparison instead of the stamps.
+						// Two total threads (counting `fresh`, always the latest start): merge with
+						// a direct target comparison instead of the stamps.
 						let (start0, state0): (usize, u16) = threads[0];
 						let second: Option<(usize, u16)> = match fresh {
 							Some(f) => Some(f),
@@ -445,9 +429,9 @@ impl FlattenedDfa {
 							None => None,
 						};
 						threads.clear();
-						// A merged (equal-target) thread need not record its acceptance:
-						// the kept thread is in the same accepting state with the same end
-						// and a smaller-or-equal start, which always wins.
+						// A merged (equal-target) thread need not record its acceptance: the kept
+						// thread is in the same accepting state with the same end and a
+						// smaller-or-equal start, which always wins.
 						if let Some(encoded0) = encoded0 {
 							self.record_accept(&mut maybe_match, start0, encoded0, i);
 							threads.push((start0, encoded0 & STATE_MASK));
@@ -464,8 +448,7 @@ impl FlattenedDfa {
 					_ => {
 						// Three or more live threads: stamp-marked merge.
 						if let Some(f) = fresh {
-							// `fresh` has the latest start, so appending keeps
-							// `threads` sorted.
+							// `fresh` has the latest start, so appending keeps `threads` sorted.
 							threads.push(f);
 						}
 						let mark: usize = scratch.next_mark;
@@ -502,9 +485,9 @@ impl FlattenedDfa {
 		}
 	}
 
-	/// Record an acceptance triggered by the lookahead character at byte position `end`,
-	/// if the transition `encoded` lands on an accepting state.
-	/// (The lexeme ends just before the lookahead, matching [`FlattenedDfa::execute`].)
+	/// Record an acceptance triggered by the lookahead character at byte position `end`, if the
+	/// transition `encoded` lands on an accepting state. (The lexeme ends just before the
+	/// lookahead, matching [`FlattenedDfa::execute`].)
 	#[inline(always)]
 	fn record_accept(
 		&self,
@@ -529,9 +512,9 @@ impl FlattenedDfa {
 		);
 	}
 
-	/// Fold `candidate` into `best` under leftmost-longest priority:
-	/// earliest start, then longest match, then smallest [`RuleIdx`]
-	/// (which is highest spec priority; see [`crate::parsing_spec::ParsingSpecBuilder::build`]).
+	/// Fold `candidate` into `best` under leftmost-longest priority: earliest start, then longest
+	/// match, then smallest [`RuleIdx`] (which is highest spec priority; see
+	/// [`crate::parsing_spec::ParsingSpecBuilder::build`]).
 	#[inline(always)]
 	fn consider(best: &mut Option<LeftmostMatch>, candidate: LeftmostMatch) {
 		let replace: bool = match best {
@@ -596,9 +579,8 @@ impl FlattenedDfa {
 	}
 }
 
-/// Split the scalar range `[lo, hi]` into `(lo, hi, utf8_len)` sub-ranges
-/// of uniform UTF-8 length, skipping the surrogate range 0xD800..=0xDFFF.
-/// Lead-byte ranges stay contiguous across that gap
+/// Split the scalar range `[lo, hi]` into `(lo, hi, utf8_len)` sub-ranges of uniform UTF-8 length,
+/// skipping the surrogate range 0xD800..=0xDFFF. Lead-byte ranges stay contiguous across that gap
 /// (0xD7FF and 0xE000 have adjacent lead bytes).
 fn split_at_utf8_lengths(lo: u32, hi: u32) -> Vec<(u32, u32, usize)> {
 	// `(surrogate start, end of class, length)` for the 3-byte classes.

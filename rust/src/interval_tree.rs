@@ -3,12 +3,11 @@ mod test;
 #[cfg(test)]
 mod test_generated;
 
-/// A naive interval "tree" implementation;
-/// only constructed when building NFAs,
-/// so we optimize for simplicity (correctness) and lookups.
+/// A naive interval "tree" implementation; only constructed when building NFAs, so we optimize for
+/// simplicity (correctness) and lookups.
 ///
-/// Internally, just an ordered list of non-overlapping intervals;
-/// lookups are `O(log(n))` with binary search.
+/// Internally, just an ordered list of non-overlapping intervals; lookups are `O(log(n))` with
+/// binary search.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct IntervalTree<T: Number, V> {
 	intervals: Vec<(Interval<T>, V)>,
@@ -29,8 +28,8 @@ pub trait Number: Ord + std::fmt::Debug + Copy {
 	fn down(&self) -> Self;
 }
 
-/// When inserting a value with an overlapping interval into an [`IntervalTree`],
-/// a `Policy` determines how the existing and new values are combined.
+/// When inserting a value with an overlapping interval into an [`IntervalTree`], a `Policy`
+/// determines how the existing and new values are combined.
 pub trait Policy<T> {
 	fn combine(&mut self, existing: &mut T, new: T);
 }
@@ -120,15 +119,14 @@ impl<T: Number, V> IntervalTree<T, V> {
 }
 
 impl<T: Number, V: Clone> IntervalTree<T, V> {
-	/// Insert a new value for the given interval.
-	/// The `policy` determines how to merge values
-	/// where the new interval overlaps with existing intervals.
+	/// Insert a new value for the given interval. The `policy` determines how to merge values where
+	/// the new interval overlaps with existing intervals.
 	pub fn insert<P>(&mut self, new: Interval<T>, new_value: V, mut policy: P)
 	where
 		P: Policy<V>,
 	{
-		// This is the same as `self.partition_point(new.start)`,
-		// but we write it out to make the symmetry clear with `first_disjoint_after`.
+		// This is the same as `self.partition_point(new.start)`, but we write it out to make the
+		// symmetry clear with `first_disjoint_after`.
 		let first_overlap_before: usize = self
 			.intervals
 			.partition_point(|(interval, _)| interval.end < new.start);
@@ -189,33 +187,31 @@ impl<T: Number, V: Clone> IntervalTree<T, V> {
 }
 
 impl<T: Number, V: Clone + PartialEq> IntervalTree<T, V> {
-	/// Merge adjacent intervals holding equal values,
-	/// e.g. `[0, 5] => x` and `[6, 9] => x` become `[0, 9] => x`.
+	/// Merge adjacent intervals holding equal values, e.g. `[0, 5] => x` and `[6, 9] => x` become
+	/// `[0, 9] => x`.
 	///
-	/// This does not change the value any position maps to;
-	/// it only reduces the number of entries (so lookups touch less memory).
-	/// It is intended to be called once, after the tree is done being mutated:
-	/// coalescing during [`Self::insert`] would require `V: PartialEq` on the hot path,
-	/// and for the insertion patterns in this crate (disjoint, mostly increasing intervals
+	/// This does not change the value any position maps to; it only reduces the number of entries
+	/// (so lookups touch less memory). It is intended to be called once, after the tree is done
+	/// being mutated: coalescing during [`Self::insert`] would require `V: PartialEq` on the hot
+	/// path, and for the insertion patterns in this crate (disjoint, mostly increasing intervals
 	/// with distinct values) it is not measurably faster than a single pass at the end.
 	///
-	/// Note that [`Self::lookup_interval`] returns the *stored* interval,
-	/// so a caller that distinguishes adjacent intervals with equal values
-	/// will observe the merged interval after calling this.
+	/// Note that [`Self::lookup_interval`] returns the *stored* interval, so a caller that
+	/// distinguishes adjacent intervals with equal values will observe the merged interval after
+	/// calling this.
 	pub fn coalesce(&mut self) {
 		if self.intervals.is_empty() {
 			return;
 		}
 
-		// `write` is the index of the last entry kept;
-		// entries in `(write, read)` have been merged into it
-		// and are dropped by the final truncate.
+		// `write` is the index of the last entry kept; entries in `(write, read)` have been merged
+		// into it and are dropped by the final truncate.
 		let mut write: usize = 0;
 		for read in 1..self.intervals.len() {
 			let (kept, candidate): (&(Interval<T>, V), &(Interval<T>, V)) =
 				(&self.intervals[write], &self.intervals[read]);
-			// Guard against `up()` overflowing;
-			// nothing can be adjacent to an interval ending at `T::MAX`.
+			// Guard against `up()` overflowing; nothing can be adjacent to an interval ending at
+			// `T::MAX`.
 			let adjacent: bool =
 				(kept.0.end() != T::MAX) && (kept.0.end().up() == candidate.0.start());
 			if adjacent && (kept.1 == candidate.1) {
@@ -246,22 +242,22 @@ impl<T: Number, V> IntervalTree<T, V> {
 		}
 	}
 
-	/// Informally, returns the location of the first interval that "goes past" `pos`.
-	/// If `pos` is "past" every interval, returns `self.intervals.len()`.
-	/// Otherwise, `self.intervals[index].end >= pos`.
+	/// Informally, returns the location of the first interval that "goes past" `pos`. If `pos` is
+	/// "past" every interval, returns `self.intervals.len()`. Otherwise,
+	/// `self.intervals[index].end >= pos`.
 	fn partition_point(&self, pos: T) -> usize {
 		#[cfg(debug_assertions)]
 		self.check_invariants();
-		// `partition_point` assumes partitioning as `[true, ..., false]`
-		// and returns the index of the first `false`.
+		// `partition_point` assumes partitioning as `[true, ..., false]` and returns the index of
+		// the first `false`.
 		self.intervals
 			.partition_point(|(interval, _)| interval.end < pos)
 	}
 
 	/// Checks that intervals are non-overlapping.
 	///
-	/// Only called under `debug_assertions`;
-	/// the attribute silences the dead-code warning in release builds, where there are no callers.
+	/// Only called under `debug_assertions`; the attribute silences the dead-code warning in
+	/// release builds, where there are no callers.
 	#[cfg_attr(not(debug_assertions), allow(unused))]
 	fn check_invariants(&self) {
 		let mut maybe_previous: Option<T> = None;
@@ -386,9 +382,9 @@ where
 	}
 }
 
-/// Ideally, we could implement `Policy<T>` on `F: FnMut(&mut T, T)` directly,
-/// but we can't due to a limitation on Rust's trait solver.
-/// Further, we need this helper function to make the trait bounds resolve properly.
+/// Ideally, we could implement `Policy<T>` on `F: FnMut(&mut T, T)` directly, but we can't due to a
+/// limitation on Rust's trait solver. Further, we need this helper function to make the trait
+/// bounds resolve properly.
 impl<F> PolicyFunction<F> {
 	pub fn new<T>(f: F) -> Self
 	where

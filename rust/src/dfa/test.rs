@@ -67,8 +67,8 @@ fn submatch_precedence() {
 	assert_eq!(data.captures[1].range.end, 3);
 }
 
-/// [`Tdfa::execute`] only checks that the whole input can be consumed;
-/// it does not require the DFA to land on an accepting state.
+/// [`Tdfa::execute`] only checks that the whole input can be consumed; it does not require the DFA
+/// to land on an accepting state.
 #[test]
 fn execute_accepts_viable_prefixes() {
 	let dfa: Tdfa = for_pattern("abcdef");
@@ -232,9 +232,9 @@ fn nested_captures() {
 	assert_eq!((inner.range.start, inner.range.end), (1, 2));
 }
 
-/// Same start, so the tie-break is the capture ID (assigned in pre-order),
-/// not the end: the nullable earlier sibling comes before the longer later one.
-/// This keeps leaves left-to-right for rendering.
+/// Same start, so the tie-break is the capture ID (assigned in pre-order), not the end: the
+/// nullable earlier sibling comes before the longer later one. This keeps leaves left-to-right for
+/// rendering.
 #[test]
 fn same_start_siblings_sort_by_capture_id() {
 	let rule: RootRule = for_rule("(?<a>x?)(?<b>y)");
@@ -348,9 +348,8 @@ fn captures_carry_rule_idx() {
 	assert_eq!(data.captures[0].rule_idx, rule_idx);
 }
 
-/// Run the DFA to completion and check it lands on an accepting state,
-/// as opposed to [`Tdfa::execute`],
-/// which only checks the input can be consumed.
+/// Run the DFA to completion and check it lands on an accepting state, as opposed to
+/// [`Tdfa::execute`], which only checks the input can be consumed.
 fn full_match(dfa: &Tdfa, input: &str) -> bool {
 	let mut current_state: usize = 0;
 	for ch in input.chars() {
@@ -364,8 +363,8 @@ fn full_match(dfa: &Tdfa, input: &str) -> bool {
 	dfa.states[current_state].accepting_rule.is_some()
 }
 
-/// We need to go through [`AnchoredRegex::from_pattern_with_placeholders`]
-/// which assigns capture IDs.
+/// We need to go through [`AnchoredRegex::from_pattern_with_placeholders`] which assigns capture
+/// IDs.
 #[track_caller]
 fn for_rule(pattern: &str) -> RootRule {
 	for_rule_with_idx(RuleIdx::NIL, pattern)
@@ -413,13 +412,13 @@ fn spec_of(definition: &str) -> crate::parsing_spec::ParsingSpec {
 		.build()
 }
 
-/// Brute-force leftmost-longest reference for [`FlattenedDfa::execute_leftmost`]:
-/// try every viable start position in order with the (unflattened) parsing TDFA,
-/// which itself implements longest match and priority per attempt.
+/// Brute-force leftmost-longest reference for [`FlattenedDfa::execute_leftmost`]: try every viable
+/// start position in order with the (unflattened) parsing TDFA, which itself implements longest
+/// match and priority per attempt.
 ///
-/// Viable starts are the character boundaries in `[pos..]` up to and including
-/// the position just after the first `'\n'` at or after `pos` (excluding end of input:
-/// no rule may match the empty string).
+/// Viable starts are the character boundaries in `[pos..]` up to and including the position just
+/// after the first `'\n'` at or after `pos` (excluding end of input: no rule may match the empty
+/// string).
 fn brute_force_leftmost(
 	tdfa: &Tdfa,
 	input: &str,
@@ -455,8 +454,8 @@ fn brute_force_leftmost(
 	None
 }
 
-/// Assert [`FlattenedDfa::execute_leftmost`] agrees with [`brute_force_leftmost`]
-/// over `input` at every character boundary, in both directions of lookahead history.
+/// Assert [`FlattenedDfa::execute_leftmost`] agrees with [`brute_force_leftmost`] over `input` at
+/// every character boundary, in both directions of lookahead history.
 #[track_caller]
 fn assert_leftmost_everywhere(spec: &crate::parsing_spec::ParsingSpec, input: &str) {
 	let tdfa: Tdfa = Tdfa::for_rules(&spec.rules, &spec.delimiters, &spec.encodings);
@@ -500,8 +499,8 @@ fn leftmost_basic_cases() {
 	assert_leftmost_everywhere(&spec, "  , ; ");
 }
 
-/// Same start, different lengths: longest wins, even over higher priority.
-/// Same start and length: earliest rule in the spec wins.
+/// Same start, different lengths: longest wins, even over higher priority. Same start and length:
+/// earliest rule in the spec wins.
 #[test]
 fn leftmost_tie_breaks() {
 	let spec: crate::parsing_spec::ParsingSpec = spec_of(
@@ -523,8 +522,7 @@ fn leftmost_tie_breaks() {
 	assert_leftmost_everywhere(&spec2, "ab aba aba");
 }
 
-/// Priorities (integer values) select the rule order
-/// that leftmost-longest falls back to last.
+/// Priorities (integer values) select the rule order that leftmost-longest falls back to last.
 #[test]
 fn leftmost_priority() {
 	let spec: crate::parsing_spec::ParsingSpec = spec_of(
@@ -561,8 +559,8 @@ fn leftmost_match_spanning_newline() {
 	assert_leftmost_everywhere(&spec, "za\nbc\nbcd1 9");
 }
 
-/// Exhaustive fuzz: many small specs over a small alphabet, comparing against
-/// brute force at every position of random inputs.
+/// Exhaustive fuzz: many small specs over a small alphabet, comparing against brute force at every
+/// position of random inputs.
 #[test]
 fn leftmost_differential_fuzz() {
 	const SPECS: &[&str] = &[
@@ -600,10 +598,8 @@ fn leftmost_differential_fuzz() {
 	}
 }
 
-/// The compressed DFA must decode non-ASCII scalars
-/// identically to the char iterator it replaced:
-/// both must consume a whole multi-byte scalar
-/// and report its full byte length as the lexeme.
+/// The compressed DFA must decode non-ASCII scalars identically to the char iterator it replaced:
+/// both must consume a whole multi-byte scalar and report its full byte length as the lexeme.
 #[test]
 fn compressed_execute_non_ascii_scalars() {
 	let compressed: FlattenedDfa = compressed_for_pattern("a.b");
@@ -623,8 +619,8 @@ fn compressed_execute_non_ascii_scalars() {
 		assert_eq!(&*matched.lexeme, input, "input={input:?}");
 	}
 
-	// A non-nullable any-char repetition consumes the entire non-ASCII input,
-	// exercising every scalar width as the *first* byte decoded.
+	// A non-nullable any-char repetition consumes the entire non-ASCII input, exercising every
+	// scalar width as the *first* byte decoded.
 	let any: FlattenedDfa = compressed_for_pattern(".+");
 	let input: &str = "\u{e9}\u{4e16}\u{1f600}";
 	let matched: MatchedRule<'_> = any.execute(input.as_bytes(), u32::from('\n')).unwrap();
@@ -633,8 +629,8 @@ fn compressed_execute_non_ascii_scalars() {
 
 /// Invalid UTF-8 in the input must panic.
 ///
-/// The parser only ever sees pre-validated `&str`,
-/// so this is a programming error, not a recoverable condition.
+/// The parser only ever sees pre-validated `&str`, so this is a programming error, not a
+/// recoverable condition.
 #[test]
 #[should_panic(expected = "invalid UTF-8")]
 fn compressed_execute_rejects_invalid_utf8() {
@@ -644,9 +640,8 @@ fn compressed_execute_rejects_invalid_utf8() {
 	let _ = compressed.execute(input, u32::from('\n'));
 }
 
-/// A non-ASCII scalar at the very end of the input (and a truncated lead byte)
-/// must not read past the slice;
-/// the truncated case panics as invalid UTF-8 rather than panicking on an index.
+/// A non-ASCII scalar at the very end of the input (and a truncated lead byte) must not read past
+/// the slice; the truncated case panics as invalid UTF-8 rather than panicking on an index.
 #[test]
 fn compressed_execute_non_ascii_at_end() {
 	let compressed: FlattenedDfa = compressed_for_pattern("a.b");
@@ -666,9 +661,9 @@ fn compressed_execute_non_ascii_at_end() {
 	assert!(result.is_err());
 }
 
-/// [`FlattenedDfa::initial_bytes`] reports exactly the lead bytes of the scalars
-/// that can start an unanchored rule: only intervals the start state transitions on,
-/// not every non-ASCII interval of the DFA.
+/// [`FlattenedDfa::initial_bytes`] reports exactly the lead bytes of the scalars that can start an
+/// unanchored rule: only intervals the start state transitions on, not every non-ASCII interval of
+/// the DFA.
 #[test]
 fn initial_bytes_are_exact() {
 	let lookbehind: u32 = u32::from('a');
@@ -696,8 +691,8 @@ fn initial_bytes_are_exact() {
 	assert_eq!(initial_bytes("x: \"^[xy]+$\"\ne: \"^\\u{e9}+$\""), b"");
 }
 
-/// The wider ASCII set plus one exact non-ASCII lead byte stays under the density cut-off,
-/// so the lexer uses the split engine (it used to fall back).
+/// The wider ASCII set plus one exact non-ASCII lead byte stays under the density cut-off, so the
+/// lexer uses the split engine (it used to fall back).
 #[test]
 fn non_ascii_unanchored_rule_keeps_the_split_engine() {
 	let spec: crate::parsing_spec::ParsingSpec =

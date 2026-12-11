@@ -1,23 +1,21 @@
 //! Lazy, validating iteration over the UTF-8 scalars in a byte slice.
 //!
-//! [`Utf8Chunks`](core::str::Utf8Chunks) is *eager*: each call to [`Iterator::next`] scans
-//! from the slice start to the first invalid byte, or to the end of the slice.
-//! Handing it a large tail on every decode would therefore cost O(tail) per scalar,
-//! and O(n^2) over a whole input.
-//! [`Utf8Chars`] instead validates only the bytes of the scalar it yields,
-//! so its cost is independent of the tail length.
+//! [`Utf8Chunks`](core::str::Utf8Chunks) is *eager*: each call to [`Iterator::next`] scans from the
+//! slice start to the first invalid byte, or to the end of the slice. Handing it a large tail on
+//! every decode would therefore cost O(tail) per scalar, and O(n^2) over a whole input.
+//! [`Utf8Chars`] instead validates only the bytes of the scalar it yields, so its cost is
+//! independent of the tail length.
 //!
-//! This is the lazy counterpart to [`Utf8Chunks`](core::str::Utf8Chunks).
-//! The standard library has the required building blocks
-//! (`str::utf8_char_width`, `next_code_point`) but they are unstable,
+//! This is the lazy counterpart to [`Utf8Chunks`](core::str::Utf8Chunks). The standard library has
+//! the required building blocks (`str::utf8_char_width`, `next_code_point`) but they are unstable,
 //! and `next_code_point` additionally assumes its input is already valid.
 
 use std::iter::FusedIterator;
 
 /// Decode the UTF-8 scalar at the start of `bytes`, returning it with its length in bytes.
 ///
-/// Only a single scalar (at most 4 bytes) is examined,
-/// so the cost does not depend on `bytes.len()`.
+/// Only a single scalar (at most 4 bytes) is examined, so the cost does not depend on
+/// `bytes.len()`.
 ///
 /// # Panics
 ///
@@ -29,8 +27,8 @@ pub fn decode_scalar(bytes: &[u8]) -> (char, usize) {
 	};
 
 	// Fast path: ASCII is a single byte and is always valid UTF-8, so skip validation entirely.
-	// This matters for hot loops over mostly-ASCII text (e.g. the lexer's static-text scan),
-	// where it avoids both the `Utf8Chunks` machinery and the width table.
+	// This matters for hot loops over mostly-ASCII text (e.g. the lexer's static-text scan), where
+	// it avoids both the `Utf8Chunks` machinery and the width table.
 	if lead < 0x80 {
 		return (char::from(lead), 1);
 	}
@@ -38,9 +36,8 @@ pub fn decode_scalar(bytes: &[u8]) -> (char, usize) {
 	decode_scalar_non_ascii(bytes)
 }
 
-/// The non-ASCII half of [`decode_scalar`], kept out-of-line and marked cold
-/// so that the ASCII fast path stays small
-/// and its surrounding hot loop is laid out without this code in the way.
+/// The non-ASCII half of [`decode_scalar`], kept out-of-line and marked cold so that the ASCII fast
+/// path stays small and its surrounding hot loop is laid out without this code in the way.
 #[cold]
 #[inline(never)]
 fn decode_scalar_non_ascii(bytes: &[u8]) -> (char, usize) {
@@ -50,12 +47,11 @@ fn decode_scalar_non_ascii(bytes: &[u8]) -> (char, usize) {
 	//
 	//     0xxxxxxx -> 1,  110xxxxx -> 2,  1110xxxx -> 3,  11110xxx -> 4
 	//
-	// This is an upper bound. RFC 3629 forbids some sequences that this structural
-	// encoding admits -- `C0`/`C1` (overlong 2-byte), `F5`-`F7` (above U+10FFFF),
-	// and `F8`-`FF` (never a lead byte) -- but every well-formed sequence has exactly
-	// this length and no continuation byte is ever a lead,
-	// so the window below is never shorter than the scalar it must contain.
-	// `Utf8Chunks`, not this table, remains the single authority on validity.
+	// This is an upper bound. RFC 3629 forbids some sequences that this structural encoding admits
+	// -- `C0`/`C1` (overlong 2-byte), `F5`-`F7` (above U+10FFFF), and `F8`-`FF` (never a lead byte)
+	// -- but every well-formed sequence has exactly this length and no continuation byte is ever a
+	// lead, so the window below is never shorter than the scalar it must contain. `Utf8Chunks`, not
+	// this table, remains the single authority on validity.
 	let width: usize = match lead {
 		0xC0..=0xDF => 2,
 		0xE0..=0xEF => 3,
@@ -76,8 +72,8 @@ fn decode_scalar_non_ascii(bytes: &[u8]) -> (char, usize) {
 
 /// The lead byte of the UTF-8 encoding of `ch` (ASCII included).
 ///
-/// `utf8_len` must be `ch.len_utf8()`, i.e. the width of the encoding `ch` takes in
-/// [`str`]; it selects which of the (at most four) encoding bytes is the lead.
+/// `utf8_len` must be `ch.len_utf8()`, i.e. the width of the encoding `ch` takes in [`str`]; it
+/// selects which of the (at most four) encoding bytes is the lead.
 pub(crate) fn lead_byte_of(ch: u32, utf8_len: usize) -> u8 {
 	match utf8_len {
 		1 => u8::try_from(ch).unwrap(),
@@ -89,9 +85,9 @@ pub(crate) fn lead_byte_of(ch: u32, utf8_len: usize) -> u8 {
 
 /// A lazy iterator over the UTF-8 scalars of a byte slice, panicking on invalid UTF-8.
 ///
-/// Unlike [`Chars`](core::str::Chars), this accepts a raw `&[u8]`.
-/// Each call to [`Iterator::next`] or [`DoubleEndedIterator::next_back`]
-/// validates only the scalar it yields, so neither depends on the length of the remaining input.
+/// Unlike [`Chars`](core::str::Chars), this accepts a raw `&[u8]`. Each call to [`Iterator::next`]
+/// or [`DoubleEndedIterator::next_back`] validates only the scalar it yields, so neither depends on
+/// the length of the remaining input.
 #[derive(Debug, Clone)]
 pub struct Utf8Chars<'input> {
 	remaining: &'input [u8],
@@ -109,9 +105,8 @@ impl Iterator for Utf8Chars<'_> {
 	#[inline]
 	fn next(&mut self) -> Option<char> {
 		let (&lead, rest): (&u8, &[u8]) = self.remaining.split_first()?;
-		// Fast path for ASCII, the overwhelmingly common case in log text:
-		// it is a single byte and always valid,
-		// so there is no need to enter [`decode_scalar`] at all.
+		// Fast path for ASCII, the overwhelmingly common case in log text: it is a single byte and
+		// always valid, so there is no need to enter [`decode_scalar`] at all.
 		if lead < 0x80 {
 			self.remaining = rest;
 			return Some(char::from(lead));
@@ -128,16 +123,16 @@ impl DoubleEndedIterator for Utf8Chars<'_> {
 		if self.remaining.is_empty() {
 			return None;
 		}
-		// Find the lead byte of the final scalar by skipping back over its continuation bytes.
-		// A scalar has at most 4 bytes (3 continuation bytes), so this loop runs at most 3 times;
-		// an over-long run of continuation bytes is caught by `decode_scalar` below.
+		// Find the lead byte of the final scalar by skipping back over its continuation bytes. A
+		// scalar has at most 4 bytes (3 continuation bytes), so this loop runs at most 3 times; an
+		// over-long run of continuation bytes is caught by `decode_scalar` below.
 		let mut start: usize = self.remaining.len() - 1;
 		while start > 0 && self.remaining[start] & 0b1100_0000 == 0b1000_0000 {
 			start -= 1;
 		}
 		let (ch, len): (char, usize) = decode_scalar(&self.remaining[start..]);
-		// `decode_scalar` bounds its window to one scalar, so it cannot see trailing bytes;
-		// any bytes after the decoded scalar would be an orphaned continuation byte.
+		// `decode_scalar` bounds its window to one scalar, so it cannot see trailing bytes; any
+		// bytes after the decoded scalar would be an orphaned continuation byte.
 		assert_eq!(
 			start + len,
 			self.remaining.len(),

@@ -40,9 +40,9 @@ impl PartialOrd for StatePair<'_> {
 }
 
 impl Tnfa {
-	/// Splice `other` into `self`; as if
-	/// `self[current]` spontaneously transitions to `other[NfaIdx::BEGIN]`,
-	/// and `other`'s accepting states spontaneously transition to `self[target]`.
+	/// Splice `other` into `self`; as if `self[current]` spontaneously transitions to
+	/// `other[NfaIdx::BEGIN]`, and `other`'s accepting states spontaneously transition to
+	/// `self[target]`.
 	///
 	/// Currently only used to splice the intersection of encoding NFAs when constructing by regex.
 	pub fn splice(&mut self, other: &Tnfa, current: NfaIdx, target: NfaIdx) {
@@ -73,56 +73,49 @@ impl Tnfa {
 	/// Return a new TNFA representing an intersection of `self` and `other`; conceptually:
 	///
 	/// - Each state in the intersection corresponds to a pair of states from `self` and `other`.
-	/// - If `a` and `b` are states from `self`, `c` and `d` are states from `other`,
-	///   with edges `a -> b` and `u -> v`:
-	///   - If the two source edges are identical/overlapping symbol transitions,
-	///     then there is an edge in the intersection `(a, u) -> (b, v)`
-	///     for the corresponding input symbol(s).
-	///   - If `a -> b` is a spontaneous transition,
-	///     then there is an spontaneous transition edge in the intersection `(a, u) -> (b, u)`,
-	///     and vice versa for `u -> v`.
-	///   - If `a -> b` is a tagged transition,
-	///     then there is a tagged transition edge in the intersection `(a, u) -> (b, u)`
-	///     for the corresponding tag.
+	/// - If `a` and `b` are states from `self`, `c` and `d` are states from `other`, with edges
+	///     `a -> b` and `u -> v`:
+	///     - If the two source edges are identical/overlapping symbol transitions, then there is an
+	///         edge in the intersection `(a, u) -> (b, v)` for the corresponding input symbol(s).
+	///     - If `a -> b` is a spontaneous transition, then there is an spontaneous transition edge
+	///         in the intersection `(a, u) -> (b, u)`, and vice versa for `u -> v`.
+	///     - If `a -> b` is a tagged transition, then there is a tagged transition edge in the
+	///         intersection `(a, u) -> (b, u)` for the corresponding tag.
 	///
-	/// In particular, `other` should not contain tagged transitions,
-	/// and this function will panic if so.
+	/// In particular, `other` should not contain tagged transitions, and this function will panic
+	/// if so.
 	///
-	/// Only reachable state pairs are considered/created,
-	/// and this function also filters out states/paths that cannot lead to an accepting state.
+	/// Only reachable state pairs are considered/created, and this function also filters out
+	/// states/paths that cannot lead to an accepting state.
 	///
-	/// Furthermore, note that this function "exhausts" spontaneous transitions from `self`
-	/// before considering/creating intersection states for spontaneous transitions from `other`;
-	/// if `a -> b` and `u -> v` are as above and both spontaneous transitions,
-	/// this intersect only contains `(a, u) -> (b, u)` and not `(a, u) -> (a, v)`.
+	/// Furthermore, note that this function "exhausts" spontaneous transitions from `self` before
+	/// considering/creating intersection states for spontaneous transitions from `other`; if
+	/// `a -> b` and `u -> v` are as above and both spontaneous transitions, this intersect only
+	/// contains `(a, u) -> (b, u)` and not `(a, u) -> (a, v)`.
 	///
-	/// Because of this asymmetry, empty [`NfaState::transitions`]s
-	/// should be represented with an empty [`Transitions::Interval`]
-	/// rather than an empty [`Transitions::Spontaneous`];
-	/// otherwise, the case where both `a` and `u` as above "have" spontaneous transitions,
-	/// but `a` actually has no outgoing transitions,
-	/// needs to be handled separately, i.e. as `(a, u) -> (a, v)`.
+	/// Because of this asymmetry, empty [`NfaState::transitions`]s should be represented with an
+	/// empty [`Transitions::Interval`] rather than an empty [`Transitions::Spontaneous`];
+	/// otherwise, the case where both `a` and `u` as above "have" spontaneous transitions, but `a`
+	/// actually has no outgoing transitions, needs to be handled separately, i.e. as
+	/// `(a, u) -> (a, v)`.
 	///
-	/// When `FOR_SEARCH` set, non-literal interval transitions from `other`,
-	/// i.e. those corresponding to a wildcard in the search,
-	/// remain "maximal",
-	/// in order to differentiate between literal edges that "come from"
-	/// a parsing specification pattern (i.e. "would necessarily match"),
-	/// as opposed to the search (i.e. "meaningful search value").
+	/// When `FOR_SEARCH` set, non-literal interval transitions from `other`, i.e. those
+	/// corresponding to a wildcard in the search, remain "maximal", in order to differentiate
+	/// between literal edges that "come from" a parsing specification pattern (i.e. "would
+	/// necessarily match"), as opposed to the search (i.e. "meaningful search value").
 	///
 	/// The intersection is always taken *to the end*: a state accepts only when both sides accept,
-	/// so a match must consume all of `self` and all of `other`.
-	/// A search that should be free to stop early says so in `other` itself,
-	/// by ending in a wildcard -- see [`crate::search::SearchString::search_by_log_shapes`],
-	/// where deciding how much of `self` even needs building
-	/// is the caller's job rather than this function's.
+	/// so a match must consume all of `self` and all of `other`. A search that should be free to
+	/// stop early says so in `other` itself, by ending in a wildcard -- see
+	/// [`crate::search::SearchString::search_by_log_shapes`], where deciding how much of `self`
+	/// even needs building is the caller's job rather than this function's.
 	pub fn intersect<const FOR_SEARCH: bool>(&self, other: &Self) -> Self {
 		let begin: NfaIdx = NfaIdx::BEGIN;
 
 		let mut stack: Vec<(StatePair<'_>, NfaIdx)> =
 			vec![(StatePair::new(self, other, begin, begin), begin)];
-		// Note 2026-09-16 (de50fcd316304679841d0687cfac883d5e09287e):
-		// No noticeable performance improvement by using `rustc::FxHashMap`.
+		// Note 2026-09-16 (de50fcd316304679841d0687cfac883d5e09287e): No noticeable performance
+		// improvement by using `rustc::FxHashMap`.
 		let mut seen: BTreeMap<StatePair<'_>, NfaIdx> = BTreeMap::from_iter(stack.iter().copied());
 
 		let mut intersection: Self = Self {
@@ -146,8 +139,8 @@ impl Tnfa {
 
 			let mut lookup_state = |target, combined: &mut Self| {
 				*seen.entry(target).or_insert_with(|| {
-					// Note 2026-09-16 (de50fcd316304679841d0687cfac883d5e09287e):
-					// ~5% improvement not giving formatted (allocating) name.
+					// Note 2026-09-16 (de50fcd316304679841d0687cfac883d5e09287e): ~5% improvement
+					// not giving formatted (allocating) name.
 					let next: NfaIdx = combined.new_state("intersection state");
 					stack.push((target, next));
 					next
@@ -299,9 +292,8 @@ impl Tnfa {
 		})
 	}
 
-	/// `Tnfa`s constructed from regexes can always accept,
-	/// but `Tnfa`s constructed from intersecting may not accept
-	/// (i.e. the intersection of their accepting strings is empty).
+	/// `Tnfa`s constructed from regexes can always accept, but `Tnfa`s constructed from
+	/// intersecting may not accept (i.e. the intersection of their accepting strings is empty).
 	pub fn can_accept(&self) -> bool {
 		self.compute_live_states()[0]
 	}
@@ -343,8 +335,8 @@ impl Tnfa {
 }
 
 impl Tnfa {
-	/// Concatentate `self` with `other`; as if
-	/// `self`'s accepting states spontaneously transition to `other`'s begin state.
+	/// Concatentate `self` with `other`; as if `self`'s accepting states spontaneously transition
+	/// to `other`'s begin state.
 	pub fn concat(&self, other: &Self) -> Tnfa {
 		let mut new_states: Vec<NfaState> = self
 			.states

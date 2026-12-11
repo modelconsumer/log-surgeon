@@ -15,9 +15,8 @@ use crate::regex::Capture;
 use crate::regex::Regex;
 
 impl Tnfa {
-	/// Create a capturing TNFA for an unanchored regex
-	/// with accepting state for the given [`RuleIdx`].
-	/// Used for per-rule TDFAs and for search.
+	/// Create a capturing TNFA for an unanchored regex with accepting state for the given
+	/// [`RuleIdx`]. Used for per-rule TDFAs and for search.
 	pub fn for_single_rule(rule_idx: RuleIdx, regex: &Regex, encodings: &[Arc<Encoding>]) -> Self {
 		let mut nfa: Self = Self::new();
 
@@ -33,14 +32,14 @@ impl Tnfa {
 		nfa
 	}
 
-	/// Create a TNFA for an unanchored regex with [`RuleIdx::NIL`],
-	/// for search, encodings, and TNFA intersections.
+	/// Create a TNFA for an unanchored regex with [`RuleIdx::NIL`], for search, encodings, and TNFA
+	/// intersections.
 	pub fn for_regex(regex: &Regex) -> Tnfa {
 		Self::for_single_rule(RuleIdx::NIL, regex, &[])
 	}
 
-	/// Create an anchored TNFA for matching root rules,
-	/// splitting leaf rules (including the root rules without sub-rules) by encodings.
+	/// Create an anchored TNFA for matching root rules, splitting leaf rules (including the root
+	/// rules without sub-rules) by encodings.
 	pub fn for_rules(rules: &[RootRule], delimiters: &str, encodings: &[Arc<Encoding>]) -> Self {
 		let mut nfa: Self = Self::new();
 
@@ -144,18 +143,16 @@ impl Tnfa {
 		nfa
 	}
 
-	/// Build the sub-TNFA for `regex` from `current` to `target` state.
-	/// `rule_idx` is used to track the containing root rule,
-	/// since regex capture IDs are local to their root rule.
+	/// Build the sub-TNFA for `regex` from `current` to `target` state. `rule_idx` is used to track
+	/// the containing root rule, since regex capture IDs are local to their root rule.
 	///
-	/// This follows standard regex to NFA construction,
-	/// augmented with tags as per the TDFA paper.
+	/// This follows standard regex to NFA construction, augmented with tags as per the TDFA paper.
 	///
 	/// `target` should be a "new" state.
 	///
 	/// Invariants:
-	/// - The transitions to a TNFA state from its successors
-	///   are all of the same [`Transitions`] kind.
+	/// - The transitions to a TNFA state from its successors are all of the same [`Transitions`]
+	///     kind.
 	///
 	fn build_regex_nfa(
 		&mut self,
@@ -238,11 +235,9 @@ impl Tnfa {
 				assert!(*max > 0);
 				assert!(min <= max);
 
-				// `tags` gets appended to (potentially) multiple times,
-				// each time with the same values,
-				// instead of explicitly handling
-				// `{0,n}` (no first loop), `{m,n}` (both loops), and `{n,n}` (no second loop)
-				// cases separately.
+				// `tags` gets appended to (potentially) multiple times, each time with the same
+				// values, instead of explicitly handling `{0,n}` (no first loop), `{m,n}` (both
+				// loops), and `{n,n}` (no second loop) cases separately.
 				let mut tags: BTreeSet<CaptureTag> = BTreeSet::new();
 
 				for i in 0..*min {
@@ -313,8 +308,8 @@ impl Tnfa {
 	/// Build the sub-TNFA for a regex capture expression.
 	///
 	/// The root capture is never split by encoding here: for a capture-less root rule,
-	/// [`Tnfa::for_rules`] already splits the rule by encodings at its accepting states,
-	/// which is where the lexer reads them from.
+	/// [`Tnfa::for_rules`] already splits the rule by encodings at its accepting states, which is
+	/// where the lexer reads them from.
 	fn build_capture_nfa(
 		&mut self,
 		rule: RuleIdx,
@@ -494,8 +489,8 @@ impl Tnfa {
 
 			self[sub_current].transitions = Transitions::Spontaneous(vec![target]);
 
-			// `&BTreeSet<_>` implements `BitOr`, `BTreeSet<_>` does not.
-			// `sub_tags` from the loop is already a `&BTreeSet<_>`.
+			// `&BTreeSet<_>` implements `BitOr`, `BTreeSet<_>` does not. `sub_tags` from the loop
+			// is already a `&BTreeSet<_>`.
 			tags = &tags | sub_tags;
 		}
 

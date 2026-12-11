@@ -40,8 +40,7 @@ public:
      * specification.
      *
      * See <https://github.com/y-scope/log-surgeon/blob/log-mechanic/rust/docs/parsing-spec-file.md>
-     * for more details.
-     * TODO: update link after PR merge.
+     * for more details. TODO: update link after PR merge.
      *
      * @param definition Definition as a string (file contents, not file path).
      */
@@ -57,15 +56,15 @@ public:
      */
     ParsingSpecBuilder(ParsingSpecBuilder&& other) noexcept;
     /**
-     * Copy-and-swap: the single assignment operator for both copy and move assignment.
-     * `other` is taken by value (copy or move constructed at the call site),
-     * so a separate `ParsingSpecBuilder&&` overload would be ambiguous.
+     * Copy-and-swap: the single assignment operator for both copy and move assignment. `other` is
+     * taken by value (copy or move constructed at the call site), so a separate
+     * `ParsingSpecBuilder&&` overload would be ambiguous.
      */
     auto operator=(ParsingSpecBuilder other) noexcept -> ParsingSpecBuilder&;
 
     /**
-     * Conventional `swap` function, declared using `friend` for ADL.
-     * Used to implement the copy-and-swap idiom.
+     * Conventional `swap` function, declared using `friend` for ADL. Used to implement the
+     * copy-and-swap idiom.
      *
      * @param first
      * @param second
@@ -73,8 +72,8 @@ public:
     friend auto swap(ParsingSpecBuilder& first, ParsingSpecBuilder& second) noexcept -> void;
 
     /**
-     * Construct the parsing specification from the parsing specification builder.
-     * Afterwards, this builder is in a well-defined but invalid state.
+     * Construct the parsing specification from the parsing specification builder. Afterwards, this
+     * builder is in a well-defined but invalid state.
      */
     auto build() -> ParsingSpec;
 
@@ -95,9 +94,9 @@ private:
 /**
  * A reference-counted, immutable parsing specification.
  *
- * This is the main entry point: a spec can create any number of independent `Parser`s, and
- * searches (`search_by_name`, `search_by_log_shapes`) are performed directly on the spec. The
- * underlying Rust `ParsingSpec` is shared via `Arc`; copies of this handle share it.
+ * This is the main entry point: a spec can create any number of independent `Parser`s, and searches
+ * (`search_by_name`, `search_by_log_shapes`) are performed directly on the spec. The underlying
+ * Rust `ParsingSpec` is shared via `Arc`; copies of this handle share it.
  */
 // Copy-and-swap: the by-value `operator=` is both copy and move assignment.
 // NOLINTNEXTLINE(cppcoreguidelines-special-member-functions)
@@ -113,15 +112,15 @@ public:
      */
     ParsingSpec(ParsingSpec&& other) noexcept;
     /**
-     * Copy-and-swap: the single assignment operator for both copy and move assignment.
-     * `other` is taken by value (copy or move constructed at the call site),
-     * so a separate `ParsingSpec&&` overload would be ambiguous.
+     * Copy-and-swap: the single assignment operator for both copy and move assignment. `other` is
+     * taken by value (copy or move constructed at the call site), so a separate `ParsingSpec&&`
+     * overload would be ambiguous.
      */
     auto operator=(ParsingSpec other) noexcept -> ParsingSpec&;
 
     /**
-     * Conventional `swap` function, declared using `friend` for ADL.
-     * Used to implement the copy-and-swap idiom.
+     * Conventional `swap` function, declared using `friend` for ADL. Used to implement the
+     * copy-and-swap idiom.
      *
      * @param first
      * @param second
@@ -143,8 +142,7 @@ public:
             -> std::vector<std::vector<LeafQuery>>;
 
     /**
-     * Computes interpretations for full-log search.
-     * The return value has 3 layers of vectors:
+     * Computes interpretations for full-log search. The return value has 3 layers of vectors:
      *
      * ```
      * std::vector< // One-to-one with `log_shapes`.
@@ -204,15 +202,15 @@ public:
      */
     Parser(Parser&& other) noexcept;
     /**
-     * Copy-and-swap: the single assignment operator for both copy and move assignment.
-     * `other` is taken by value (copy or move constructed at the call site),
-     * so a separate `Parser&&` overload would be ambiguous.
+     * Copy-and-swap: the single assignment operator for both copy and move assignment. `other` is
+     * taken by value (copy or move constructed at the call site), so a separate `Parser&&` overload
+     * would be ambiguous.
      */
     auto operator=(Parser other) noexcept -> Parser&;
 
     /**
-     * Conventional `swap` function, declared using `friend` for ADL.
-     * Used to implement the copy-and-swap idiom.
+     * Conventional `swap` function, declared using `friend` for ADL. Used to implement the
+     * copy-and-swap idiom.
      *
      * @param first
      * @param second
@@ -220,9 +218,9 @@ public:
     friend auto swap(Parser& first, Parser& second) noexcept -> void;
 
     /**
-     * Get the next log event, as a handle.
-     * Conceptually, `pos` is the current position/offset to parse the next event;
-     * specifically, it's passed as a pointer so log surgeon advances it before returning.
+     * Get the next log event, as a handle. Conceptually, `pos` is the current position/offset to
+     * parse the next event; specifically, it's passed as a pointer so log surgeon advances it
+     * before returning.
      *
      * The data of the current log event is invalidated after the next call to `next_event()`.
      *
@@ -233,8 +231,8 @@ public:
     [[nodiscard]] auto next_event(std::string_view input, size_t* pos) -> std::optional<LogEvent>;
 
     /**
-     * Reset the internal state of the parser;
-     * e.g. when refilling a partial buffer and re-parsing the last log event.
+     * Reset the internal state of the parser; e.g. when refilling a partial buffer and re-parsing
+     * the last log event.
      */
     auto reset();
 
@@ -262,8 +260,8 @@ public:
     [[nodiscard]] auto get_all_matches() const -> std::span<Match const> { return m_matches; }
 
     /**
-     * Used to iterate over leaf matches of a log event;
-     * done when this function returns `std::nullopt`.
+     * Used to iterate over leaf matches of a log event; done when this function returns
+     * `std::nullopt`.
      *
      * @param i Try to get the `i`th match.
      * @return `std::nullopt` iff out of range.
@@ -303,8 +301,8 @@ inline ParsingSpecBuilder::~ParsingSpecBuilder() {
 }
 
 inline ParsingSpecBuilder::ParsingSpecBuilder(ParsingSpecBuilder const& other)
-        // Copy-and-swap idiom: The resource management semantics are implemented here.
-        // Don't delegate to the default constructor, which allocates a new builder.
+        // Copy-and-swap idiom: The resource management semantics are implemented here. Don't
+        // delegate to the default constructor, which allocates a new builder.
         : m_builder{
                   nullptr == other.m_builder
                           ? nullptr
@@ -316,8 +314,8 @@ inline ParsingSpecBuilder::ParsingSpecBuilder(ParsingSpecBuilder&& other) noexce
 
 inline auto ParsingSpecBuilder::operator=(ParsingSpecBuilder other) noexcept
         -> ParsingSpecBuilder& {
-    // Copy-and-swap idiom: `other` is copy or move constructed at the call site,
-    // so this handles both copy and move assignment (and self-assignment).
+    // Copy-and-swap idiom: `other` is copy or move constructed at the call site, so this handles
+    // both copy and move assignment (and self-assignment).
     swap(*this, other);
     return *this;
 }
@@ -404,8 +402,8 @@ inline ParsingSpec::ParsingSpec(ParsingSpec&& other) noexcept
         : m_spec{std::exchange(other.m_spec, nullptr)} {}
 
 inline auto ParsingSpec::operator=(ParsingSpec other) noexcept -> ParsingSpec& {
-    // Copy-and-swap idiom: `other` is copy or move constructed at the call site,
-    // so this handles both copy and move assignment (and self-assignment).
+    // Copy-and-swap idiom: `other` is copy or move constructed at the call site, so this handles
+    // both copy and move assignment (and self-assignment).
     swap(*this, other);
     return *this;
 }
@@ -546,8 +544,8 @@ inline Parser::Parser(Parser&& other) noexcept
           m_event{std::exchange(other.m_event, nullptr)} {}
 
 inline auto Parser::operator=(Parser other) noexcept -> Parser& {
-    // Copy-and-swap idiom: `other` is copy or move constructed at the call site,
-    // so this handles both copy and move assignment (and self-assignment).
+    // Copy-and-swap idiom: `other` is copy or move constructed at the call site, so this handles
+    // both copy and move assignment (and self-assignment).
     swap(*this, other);
     return *this;
 }

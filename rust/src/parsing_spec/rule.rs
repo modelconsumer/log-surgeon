@@ -6,17 +6,16 @@ use crate::parsing_spec::Encoding;
 use crate::regex::AnchoredRegex;
 use crate::regex::Regex;
 
-/// Index in the parsing specification, offset by/starting at 1.
-/// `Option<RuleIdx>` is ABI equivalent to `u16` (for FFI);
-/// `None`/`0` represents static text fragments.
+/// Index in the parsing specification, offset by/starting at 1. `Option<RuleIdx>` is ABI equivalent
+/// to `u16` (for FFI); `None`/`0` represents static text fragments.
 #[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd, Hash, Serialize, Deserialize)]
 #[repr(transparent)]
 pub struct RuleIdx(NonZero<u16>);
 
 /// A handle to a [`Regex::Capture`] within a rule.
 ///
-/// A capture ID is local to its root rule, so both are needed to resolve one;
-/// see [`ParsingSpec::index`](crate::parsing_spec::ParsingSpec).
+/// A capture ID is local to its root rule, so both are needed to resolve one; see
+/// [`ParsingSpec::index`](crate::parsing_spec::ParsingSpec).
 #[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd, Hash)]
 pub struct CaptureRef {
 	pub rule_idx: RuleIdx,
@@ -25,8 +24,8 @@ pub struct CaptureRef {
 
 /// A [`CaptureRef`] together with the fully-qualified name resolved for it.
 ///
-/// Carrying the name makes the value usable without a [`ParsingSpec`] in scope
-/// (e.g. when rendering a path, or as a stable `Hash` key).
+/// Carrying the name makes the value usable without a [`ParsingSpec`] in scope (e.g. when rendering
+/// a path, or as a stable `Hash` key).
 #[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd, Hash)]
 pub struct ResolvedCapture {
 	pub capture: CaptureRef,
@@ -69,12 +68,12 @@ pub struct RuleInfo {
 	pub name: Arc<str>,
 	/// ID of the parent capture; `0` for the root rule (which is its own parent).
 	pub parent_id: u16,
-	/// Total number of nested captures (recursively/arbitrarily deep);
-	/// `0` iff this is a "leaf" capture.
+	/// Total number of nested captures (recursively/arbitrarily deep); `0` iff this is a "leaf"
+	/// capture.
 	pub descendants: u16,
 
-	/// Qualified name w.r.t captures including the leading dot;
-	/// a top-level capture is ".a", a second-level capture is ".a.b".
+	/// Qualified name w.r.t captures including the leading dot; a top-level capture is ".a", a
+	/// second-level capture is ".a.b".
 	pub qualified_name: Arc<str>,
 	/// Qualified name including the root rule, e.g. "root.a.b".
 	pub fully_qualified_name: Arc<str>,
@@ -131,8 +130,8 @@ impl std::fmt::Display for RuleIdx {
 }
 
 impl RootRule {
-	/// Construct a new root rule;
-	/// initialize the [`RuleInfo`] for the root rule and any/all sub-rules.
+	/// Construct a new root rule; initialize the [`RuleInfo`] for the root rule and any/all
+	/// sub-rules.
 	pub fn new(
 		idx: RuleIdx,
 		name: Arc<str>,
@@ -151,10 +150,10 @@ impl RootRule {
 				fully_qualified_name: Arc::from(format!("{}{}", name, capture.qualified_name)),
 			}));
 
-		// The parsing DFA is built from the pattern *without* the implicit root capture: the
-		// parser synthesizes the root match itself, so the root's tags/registers would be pure
-		// per-rule overhead here. Shape/search automata build from `regex.regex` and do keep it,
-		// so a capture-less root rule can be reported under its own name.
+		// The parsing DFA is built from the pattern *without* the implicit root capture: the parser
+		// synthesizes the root match itself, so the root's tags/registers would be pure per-rule
+		// overhead here. Shape/search automata build from `regex.regex` and do keep it, so a
+		// capture-less root rule can be reported under its own name.
 		let dfa: Tdfa = Tdfa::for_single_rule(idx, regex.root_item(), encodings);
 
 		Self {

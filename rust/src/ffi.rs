@@ -9,8 +9,8 @@ use std::marker::PhantomData;
 use std::ptr::NonNull;
 use std::str::Utf8Error;
 
-/// Represents a C `T const*` pointer + `size_t` length as a single ABI-stable value;
-/// intended for receiving arguments from FFI.
+/// Represents a C `T const*` pointer + `size_t` length as a single ABI-stable value; intended for
+/// receiving arguments from FFI.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct CArray<'lifetime, T> {
@@ -43,13 +43,11 @@ impl<T: Send + PartialOrd> PartialOrd for CArray<'_, T> {
 	}
 }
 
-/// A C char/byte array.
-/// In C, signedness of `char` is not guaranteed (but on x86 systems often signed),
-/// and as a byte array is not necessarily valid UTF-8.
+/// A C char/byte array. In C, signedness of `char` is not guaranteed (but on x86 systems often
+/// signed), and as a byte array is not necessarily valid UTF-8.
 pub type CCharArray<'lifetime> = CArray<'lifetime, c_char>;
 
-/// A rust `&str` accessible in FFI;
-/// unlike [`CCharArray`], this is already guaranteed to be UTF-8.
+/// A rust `&str` accessible in FFI; unlike [`CCharArray`], this is already guaranteed to be UTF-8.
 #[derive(Debug, Clone, Copy)]
 #[repr(C)]
 pub struct CUtf8<'lifetime> {
@@ -103,8 +101,7 @@ unsafe impl<T> Send for UncheckedCArray<T> {}
 unsafe impl<T> Sync for UncheckedCArray<T> {}
 
 impl<'lifetime, T> CArray<'lifetime, T> {
-	/// A "dangling", empty array.
-	/// As a Rust slice, the pointer must be non-null.
+	/// A "dangling", empty array. As a Rust slice, the pointer must be non-null.
 	pub const fn dangling() -> Self {
 		Self {
 			pointer: NonNull::dangling().as_ptr(),
@@ -125,8 +122,8 @@ impl<'lifetime, T> CArray<'lifetime, T> {
 	where
 		T: Send,
 	{
-		// Foreign empty views commonly have a null data pointer, but Rust slices
-		// require a non-null, aligned pointer even when their length is zero.
+		// Foreign empty views commonly have a null data pointer, but Rust slices require a
+		// non-null, aligned pointer even when their length is zero.
 		if self.length == 0 {
 			return &[];
 		}
@@ -148,9 +145,8 @@ impl<T: Send> std::ops::Deref for CArray<'_, T> {
 
 impl<'lifetime> CCharArray<'lifetime> {
 	pub fn from_utf8(utf8: &'lifetime str) -> Self {
-		// `str::len` is indeed the byte length,
-		// as opposed to the number of unicode characters/code points,
-		// but let's be explicit.
+		// `str::len` is indeed the byte length, as opposed to the number of unicode characters/code
+		// points, but let's be explicit.
 		Self {
 			pointer: utf8.as_bytes().as_ptr().cast::<c_char>(),
 			length: utf8.as_bytes().len(),

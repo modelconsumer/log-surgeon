@@ -30,8 +30,8 @@ fn composed_for(spec: &ParsingSpec, shape: &str, query: &str) -> (ShapeModel, Co
 	composed_for_parts(spec, shape, query).0
 }
 
-/// The model and the composition for `query` against `shape`,
-/// plus the full [`Query`] for rendering.
+/// The model and the composition for `query` against `shape`, plus the full [`Query`] for
+/// rendering.
 fn composed_for_parts(
 	spec: &ParsingSpec,
 	shape: &str,
@@ -111,9 +111,8 @@ fn run_straddling_rule_and_text() {
 #[test]
 fn positional_identity_is_recorded() {
 	let spec: ParsingSpec = test_spec();
-	// The requirement: two `word` instances must be distinguishable.
-	// The composition names the part index,
-	// so the two placements yield visibly different results.
+	// The requirement: two `word` instances must be distinguishable. The composition names the part
+	// index, so the two placements yield visibly different results.
 	let (_, composed) = composed_for(&spec, "A%word%B%word%C", "*qq*");
 	assert_eq!(
 		vec!["1:<word=qq>", "3:<word=qq>"],
@@ -177,8 +176,8 @@ fn wildcard_only_query_has_one_empty_composition() {
 	assert!(compositions[0].literals.is_empty());
 }
 
-/// An end-anchored query pins every part past the last constrained one to the
-/// empty string; composition renders that as an empty capture, like the engine.
+/// An end-anchored query pins every part past the last constrained one to the empty string;
+/// composition renders that as an empty capture, like the engine.
 #[test]
 fn end_anchored_tail_is_empty_captures() {
 	let spec: ParsingSpec = spec_with_rules(&[
@@ -187,8 +186,8 @@ fn end_anchored_tail_is_empty_captures() {
 		("word", "[a-z]+"),
 	]);
 
-	// `*hello` against `msg=%word%%optional.pad%`: `%optional.pad%` can vanish,
-	// and placement admits it as the message's end, so it is part of the tail.
+	// `*hello` against `msg=%word%%optional.pad%`: `%optional.pad%` can vanish, and placement
+	// admits it as the message's end, so it is part of the tail.
 	assert_eq!(
 		vec!["'*' <word=*hello> <optional.pad=>"],
 		interpretations_of(&spec, "msg=%word%%optional.pad%", "*hello")
@@ -202,8 +201,7 @@ fn end_anchored_tail_is_empty_captures() {
 fn empty_query_pins_every_variable_to_empty() {
 	let spec: ParsingSpec = spec_with_rules(&[("optional", r"<(?<pad>[!?]*)>")]);
 
-	// A shape of only nullable variables matches the empty query,
-	// each as an empty capture.
+	// A shape of only nullable variables matches the empty query, each as an empty capture.
 	assert_eq!(
 		vec!["<optional.pad=> <optional.pad=>"],
 		interpretations_of(&spec, "%optional.pad%%optional.pad%", "")
@@ -278,9 +276,8 @@ fn interpretations_of(spec: &ParsingSpec, shape: &str, query: &str) -> Vec<Strin
 
 /// The query text an interpretation accounts for, as runs of literal characters.
 ///
-/// Concatenating sub-query values and splitting on wildcards recovers
-/// what the query's runs must have been,
-/// which is what the invariant compares against.
+/// Concatenating sub-query values and splitting on wildcards recovers what the query's runs must
+/// have been, which is what the invariant compares against.
 fn runs_accounted_for(interpretation: &crate::search::Interpretation) -> Vec<String> {
 	let mut runs: Vec<String> = vec![String::new()];
 	for leaf_query in interpretation.leaf_queries.iter() {
@@ -352,10 +349,9 @@ fn every_literal_character_survives_rendering() {
 #[test]
 fn vacuous_captures_encode_position() {
 	let spec: ParsingSpec = test_spec();
-	// Two `word` references: the first is identified by having no vacuous capture before it,
-	// the second by having exactly one.
-	// The surrounding `'*'`s are the shape's static text (`A`, `B`, `C`),
-	// reported unconstrained because the query's wildcards merely pass over them.
+	// Two `word` references: the first is identified by having no vacuous capture before it, the
+	// second by having exactly one. The surrounding `'*'`s are the shape's static text (`A`, `B`,
+	// `C`), reported unconstrained because the query's wildcards merely pass over them.
 	assert_eq!(
 		vec!["'*' <word=*> '*' <word=*qq*> '*'", "'*' <word=*qq*> '*'"],
 		interpretations_of(&spec, "A%word%B%word%C", "*qq*")
@@ -366,8 +362,8 @@ fn vacuous_captures_encode_position() {
 fn trailing_unconstrained_rules_are_omitted() {
 	let spec: ParsingSpec = test_spec();
 	// Three references, only the first constrained: the trailing two are unconstrained and omitted.
-	// The shape's static text is still reported,
-	// so each rendering ends with a `'*'`, never a vacuous capture.
+	// The shape's static text is still reported, so each rendering ends with a `'*'`, never a
+	// vacuous capture.
 	let rendered: Vec<String> = interpretations_of(&spec, "A%word%B%word%C%word%D", "*qq*");
 	assert!(
 		rendered.contains(&"'*' <word=*qq*> '*'".to_owned()),
@@ -381,21 +377,19 @@ fn trailing_unconstrained_rules_are_omitted() {
 #[test]
 fn text_matched_by_static_text_is_preserved() {
 	let spec: ParsingSpec = test_spec();
-	// The run is satisfied by the shape's static text: no rule is constrained,
-	// but the query's characters must still appear.
-	// The run covers the whole of `id=`, so there is no wildcard *before* it --
-	// a static value must glob-match its part's text exactly, and `'*id='` would not match `id=`.
-	// The trailing `*` is not padding for `id=` but for the omitted `%digits%` after it;
-	// see `omitted_trailing_variables_leave_a_trailing_wildcard`.
+	// The run is satisfied by the shape's static text: no rule is constrained, but the query's
+	// characters must still appear. The run covers the whole of `id=`, so there is no wildcard
+	// *before* it -- a static value must glob-match its part's text exactly, and `'*id='` would not
+	// match `id=`. The trailing `*` is not padding for `id=` but for the omitted `%digits%` after
+	// it; see `omitted_trailing_variables_leave_a_trailing_wildcard`.
 	assert_eq!(
 		vec!["'id=*'"],
 		interpretations_of(&spec, "id=%digits%", "*id=*")
 	);
 }
 
-/// Rule references after the last constrained part are omitted,
-/// but they still emit text: if the rendering ends in static text,
-/// nothing else stands for it, so that value must end with `*`.
+/// Rule references after the last constrained part are omitted, but they still emit text: if the
+/// rendering ends in static text, nothing else stands for it, so that value must end with `*`.
 /// Without it `'id='` would claim the message ends after `id=`.
 #[test]
 fn omitted_trailing_variables_leave_a_trailing_wildcard() {
@@ -428,8 +422,8 @@ fn omitted_trailing_variables_leave_a_trailing_wildcard() {
 	);
 }
 
-/// Compositions that differ only in *where* text sits inside a static part
-/// are one decomposition, and must be reported once.
+/// Compositions that differ only in *where* text sits inside a static part are one decomposition,
+/// and must be reported once.
 #[test]
 fn compositions_differing_only_in_static_offsets_are_merged() {
 	let spec: ParsingSpec = test_spec();
@@ -440,23 +434,21 @@ fn compositions_differing_only_in_static_offsets_are_merged() {
 	// Anchoring pins the offset, so there is nothing to merge.
 	assert_eq!(vec!["'*aa'"], interpretations_of(&spec, "aaa", "*aa"));
 	assert_eq!(vec!["'aa*'"], interpretations_of(&spec, "aaa", "aa*"));
-	// Different *parts* are different decompositions, and are kept apart:
-	// the first static part (with `%word%` omitted), the rule, or the last static part.
+	// Different *parts* are different decompositions, and are kept apart: the first static part
+	// (with `%word%` omitted), the rule, or the last static part.
 	assert_eq!(
 		vec!["'*' <word=*> '*x*'", "'*' <word=*x*> '*'", "'*x*'"],
 		interpretations_of(&spec, "xx%word%xx", "*x*")
 	);
 }
 
-/// A static sub-query's value must glob-match its shape part's text *exactly*,
-/// so a run landing strictly inside a longer static part has to be padded on **both** sides.
+/// A static sub-query's value must glob-match its shape part's text *exactly*, so a run landing
+/// strictly inside a longer static part has to be padded on **both** sides.
 ///
-/// Padding used to be allowed only for rules,
-/// on the grounds that static text "must match verbatim".
-/// That reasoning is backwards: precisely because the text is reproduced verbatim,
-/// a value covering only part of it must be free to skip the rest.
-/// Reporting `'*ab'` for a run `ab` inside `abcdef` claims the text *ends* in `ab`,
-/// which is false and unsatisfiable.
+/// Padding used to be allowed only for rules, on the grounds that static text "must match
+/// verbatim". That reasoning is backwards: precisely because the text is reproduced verbatim, a
+/// value covering only part of it must be free to skip the rest. Reporting `'*ab'` for a run `ab`
+/// inside `abcdef` claims the text *ends* in `ab`, which is false and unsatisfiable.
 #[test]
 fn a_run_inside_a_longer_static_part_is_padded_on_both_sides() {
 	let spec: ParsingSpec = test_spec();
@@ -478,9 +470,8 @@ fn a_run_inside_a_longer_static_part_is_padded_on_both_sides() {
 #[test]
 fn a_run_straddling_a_boundary_stays_contiguous() {
 	let spec: ParsingSpec = test_spec();
-	// `id=7` is one run, split across static text and the rule.
-	// The query has no wildcard inside it,
-	// so the rendering must not introduce one between `id=` and `7`.
+	// `id=7` is one run, split across static text and the rule. The query has no wildcard inside
+	// it, so the rendering must not introduce one between `id=` and `7`.
 	assert_eq!(
 		vec!["'id=' <digits=7*>"],
 		interpretations_of(&spec, "id=%digits%", "*id=7*")
@@ -490,8 +481,8 @@ fn a_run_straddling_a_boundary_stays_contiguous() {
 #[test]
 fn multiple_pieces_in_one_capture_are_wildcard_separated() {
 	let spec: ParsingSpec = test_spec();
-	// Both runs land in the one rule; the rule may emit text between them.
-	// The shape's trailing static text is reported as `'*'`.
+	// Both runs land in the one rule; the rule may emit text between them. The shape's trailing
+	// static text is reported as `'*'`.
 	assert_eq!(
 		vec!["'*' <digits=*1*2*>"],
 		interpretations_of(&spec, "id=%digits%", "*1*2*")
@@ -525,9 +516,9 @@ fn level_spec() -> ParsingSpec {
 #[test]
 fn several_runs_can_share_one_static_part() {
 	let spec: ParsingSpec = test_spec();
-	// Regression: placements recorded only *which* part a run landed in, not where within it.
-	// All three runs belong in the single static part `abc `, at increasing offsets,
-	// which the part-only DP state could not express -- so this decomposition was missed entirely.
+	// Regression: placements recorded only *which* part a run landed in, not where within it. All
+	// three runs belong in the single static part `abc `, at increasing offsets, which the
+	// part-only DP state could not express -- so this decomposition was missed entirely.
 	assert!(composes(&spec, "abc %word%", "a*b*c"));
 	// The offsets must be respected, not merely recorded: `c*b` is not in ascending order.
 	assert!(!composes(&spec, "abc %word%", "c*b*a"));
@@ -536,9 +527,9 @@ fn several_runs_can_share_one_static_part() {
 #[test]
 fn one_rule_must_produce_all_of_its_runs_together() {
 	let spec: ParsingSpec = level_spec();
-	// Regression: each run was checked against the rule *individually*,
-	// so both `INFO` and `WARN` were placed in one `%level%`.
-	// The rule is an alternation: it matches either alone and neither pair.
+	// Regression: each run was checked against the rule *individually*, so both `INFO` and `WARN`
+	// were placed in one `%level%`. The rule is an alternation: it matches either alone and neither
+	// pair.
 	let rendered: Vec<String> = interpretations_of(&spec, "%level% %word%", "*INFO*WARN*");
 	assert!(
 		!rendered
@@ -559,8 +550,8 @@ fn one_rule_must_produce_all_of_its_runs_together() {
 fn an_anchored_run_must_start_the_rule_not_merely_occur_in_it() {
 	let spec: ParsingSpec = level_spec();
 	// Regression: containment (`fits_wholly`) was used where anchoring demands the rule *begin*
-	// with the run. `WARN` contains `N`, but no level starts with it,
-	// so `N*` must not be placed in `%level%`.
+	// with the run. `WARN` contains `N`, but no level starts with it, so `N*` must not be placed in
+	// `%level%`.
 	assert!(!composes(&spec, "%level% %word%", "N*"));
 	// A level that really does start with `I` is still placed.
 	assert!(composes(&spec, "%level% %word%", "I*"));
@@ -569,10 +560,9 @@ fn an_anchored_run_must_start_the_rule_not_merely_occur_in_it() {
 #[test]
 fn an_anchored_straddle_must_match_the_rule_exactly() {
 	let spec: ParsingSpec = level_spec();
-	// Regression: the straddle path used `suffixes[split]` ("the rule can *end* with this"),
-	// but an anchored run pins the rule's start too,
-	// so the rule must match the piece exactly.
-	// `WARN` ends with `N`, which allowed `NIn*` to be split as `level=N` + `word=In`.
+	// Regression: the straddle path used `suffixes[split]` ("the rule can *end* with this"), but an
+	// anchored run pins the rule's start too, so the rule must match the piece exactly. `WARN` ends
+	// with `N`, which allowed `NIn*` to be split as `level=N` + `word=In`.
 	assert!(!composes(&spec, "%level%%word%", "NIn*"));
 	// The same shape still admits a split where the first piece really is a whole level.
 	assert!(composes(&spec, "%level%%word%", "INFOxy*"));
@@ -600,8 +590,8 @@ fn captures_and_literals_are_in_shape_order() {
 #[test]
 fn unconstrained_static_text_is_reported_as_a_wildcard() {
 	let spec: ParsingSpec = test_spec();
-	// The query constrains only the rule; the shape's static text is reported as `'*'`,
-	// matching the engine and `search_by_name`'s output shape, rather than being dropped.
+	// The query constrains only the rule; the shape's static text is reported as `'*'`, matching
+	// the engine and `search_by_name`'s output shape, rather than being dropped.
 	assert_eq!(
 		vec!["'*' <word=*qq*> '*'"],
 		interpretations_of(&spec, "A%word%B", "*qq*")
@@ -611,9 +601,8 @@ fn unconstrained_static_text_is_reported_as_a_wildcard() {
 #[test]
 fn a_run_split_between_text_and_a_rule_yields_two_leaf_queries() {
 	let spec: ParsingSpec = test_spec();
-	// A run of `foobar` against `foo%word%`:
-	// `foo` is the shape's static text and `bar` is the rule's.
-	// Both must appear, as two sub-queries.
+	// A run of `foobar` against `foo%word%`: `foo` is the shape's static text and `bar` is the
+	// rule's. Both must appear, as two sub-queries.
 	assert_eq!(
 		vec!["'foo' <word=bar>"],
 		interpretations_of(&spec, "foo%word%", "foobar")
@@ -635,9 +624,8 @@ fn a_static_gap_between_captures_is_one_wildcard() {
 #[test]
 fn adjacent_static_parts_are_merged() {
 	let spec: ParsingSpec = test_spec();
-	// An escaped `%` tokenizes `a%%b` into two adjacent static parts.
-	// They must render as one sub-query,
-	// because `Interpretation::invariants` forbids two static sub-queries in a row.
+	// An escaped `%` tokenizes `a%%b` into two adjacent static parts. They must render as one
+	// sub-query, because `Interpretation::invariants` forbids two static sub-queries in a row.
 	for rendered in interpretations_of(&spec, "a%%b%word%", "*a*") {
 		let static_count: usize = rendered.matches("'").count() / 2;
 		assert!(
@@ -684,8 +672,8 @@ fn capture_padding_is_tightened_to_the_rule() {
 	);
 }
 
-/// A start-anchored query pins every rule before its first run to the empty string,
-/// the mirror image of [`end_anchored_tail_is_empty_captures`].
+/// A start-anchored query pins every rule before its first run to the empty string, the mirror
+/// image of [`end_anchored_tail_is_empty_captures`].
 #[test]
 fn start_anchored_head_is_empty_captures() {
 	let spec: ParsingSpec = spec_with_rules(&[("word", "[a-z]+"), ("optional", "<(?<pad>[!?]*)>")]);
@@ -705,9 +693,9 @@ fn start_anchored_head_is_empty_captures() {
 		vec![String::from("<optional.pad=*> <word=*hello*>")],
 		interpretations_of(&spec, "%optional.pad%%word%", "*hello*")
 	);
-	// An *interior* vacuous rule is left alone even when the query is anchored at both ends:
-	// a run on each side of it constrains the message, not the rule.
-	// (Each `word` may still continue inward, toward the query's wildcard.)
+	// An *interior* vacuous rule is left alone even when the query is anchored at both ends: a run
+	// on each side of it constrains the message, not the rule. (Each `word` may still continue
+	// inward, toward the query's wildcard.)
 	assert_eq!(
 		vec![String::from("<word=a*> <optional.pad=*> <word=*b>")],
 		interpretations_of(&spec, "%word%%optional.pad%%word%", "a*b")

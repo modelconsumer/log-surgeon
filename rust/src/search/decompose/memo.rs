@@ -1,8 +1,8 @@
 //! A thread-safe get-or-compute memo, shared by the decomposer's caches.
 //!
-//! Uses interior mutability so a memo can sit behind a shared reference on a long-lived owner
-//! such as [`crate::parsing_spec::ParsingSpec`], and so that filling it does not require `&mut`
-//! on the search path.
+//! Uses interior mutability so a memo can sit behind a shared reference on a long-lived owner such
+//! as [`crate::parsing_spec::ParsingSpec`], and so that filling it does not require `&mut` on the
+//! search path.
 
 #[cfg(test)]
 mod test;
@@ -13,12 +13,10 @@ use std::sync::Mutex;
 
 /// A map from `K` to computed `V`, filled on demand.
 ///
-/// The lock is held only to look up and to insert, never while computing,
-/// so a slow computation does not block other keys.
-/// Two threads racing on the same missing key may both compute it;
-/// that is wasted work but not a correctness problem,
-/// and is cheaper than holding the lock across the computation.
-/// So `compute` must be a pure function of the key.
+/// The lock is held only to look up and to insert, never while computing, so a slow computation
+/// does not block other keys. Two threads racing on the same missing key may both compute it; that
+/// is wasted work but not a correctness problem, and is cheaper than holding the lock across the
+/// computation. So `compute` must be a pure function of the key.
 #[derive(Debug)]
 pub struct Memo<K, V> {
 	entries: Mutex<BTreeMap<K, V>>,
@@ -37,8 +35,8 @@ impl<K, V> Memo<K, V> {
 impl<K: Ord, V: Clone> Memo<K, V> {
 	/// The value for `key`, computing and storing it on a miss.
 	///
-	/// Looked up by reference, so a hit allocates nothing;
-	/// the key is copied into a `K` only on a miss.
+	/// Looked up by reference, so a hit allocates nothing; the key is copied into a `K` only on a
+	/// miss.
 	pub fn get_or_insert_with<Q>(&self, key: &Q, compute: impl FnOnce() -> V) -> V
 	where
 		K: Borrow<Q> + From<Q::Owned>,

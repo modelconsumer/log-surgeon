@@ -45,9 +45,9 @@ requires = ["maturin>=1.0,<2.0"]
 build-backend = "maturin"
 
 [tool.maturin]
-# Ignore Cargo.toml's default features and only enable what we list below.
-# This ensures the Python build won't break if someone adds a new default
-# feature to Cargo.toml that is incompatible with Python extensions.
+# Ignore Cargo.toml's default features and only enable what we list below. This ensures the Python
+# build won't break if someone adds a new default feature to Cargo.toml that is incompatible with
+# Python extensions.
 no-default-features = true
 features = ["python"]
 module-name = "log_surgeon.log_surgeon_ffi"

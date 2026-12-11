@@ -1,17 +1,17 @@
 //! A parsed query, with its literal runs split out and its anchoring read off once.
 //!
-//! Three views of the same query appear downstream, and were previously re-derived
-//! (and re-checked for agreement) at every use site:
+//! Three views of the same query appear downstream, and were previously re-derived (and re-checked
+//! for agreement) at every use site:
 //!
 //! - the raw [`SymbolicChar`]s, exactly as parsed, which the prefilter walks and the engine's
-//!   automaton consumes;
+//!     automaton consumes;
 //! - the literal [`Run`]s between wildcards, which placement and composition reason about;
-//! - the anchoring predicates. Runs alone cannot tell the empty query (anchored at both
-//!   ends) from `*` (anchored nowhere): neither has any runs. Deriving the predicates once,
-//!   from the symbols, is what keeps them from disagreeing with the runs.
+//! - the anchoring predicates. Runs alone cannot tell the empty query (anchored at both ends) from
+//!     `*` (anchored nowhere): neither has any runs. Deriving the predicates once, from the
+//!     symbols, is what keeps them from disagreeing with the runs.
 //!
-//! [`Query::new`] puts all three in one place, built once per query
-//! and shared by every shape the query is searched against.
+//! [`Query::new`] puts all three in one place, built once per query and shared by every shape the
+//! query is searched against.
 
 use crate::search::SearchString;
 use crate::search::SymbolicChar;
@@ -59,9 +59,9 @@ pub struct Run {
 
 /// Splits a query's symbols into its literal runs.
 ///
-/// Wildcards are separators and are not themselves runs;
-/// `anchored_start`/`anchored_end` come from the query's boundaries,
-/// not from the symbols, because the runs of a runless query cannot represent them.
+/// Wildcards are separators and are not themselves runs; `anchored_start`/`anchored_end` come from
+/// the query's boundaries, not from the symbols, because the runs of a runless query cannot
+/// represent them.
 fn runs_of(symbols: &[SymbolicChar], anchored_start: bool, anchored_end: bool) -> Vec<Run> {
 	let mut runs: Vec<Run> = Vec::new();
 	let mut current: String = String::new();

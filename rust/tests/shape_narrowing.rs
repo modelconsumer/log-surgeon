@@ -1,23 +1,19 @@
 //! Truncating a shape's automaton must not change what the engine reports.
 //!
 //! Real log shapes carry very long tails of static text while their variables cluster near the
-//! front,
-//! and [`log_surgeon::parsing_spec::ParsingSpec::automata_for_fragments`] emits a state per
-//! literal character.
-//! The intersection runs to the end of whatever shape it is given,
-//! so an unanchored query's trailing wildcard would traverse every one of those states --
-//! which is why the shape is cut down first,
-//! to the last part
+//! front, and [`log_surgeon::parsing_spec::ParsingSpec::automata_for_fragments`] emits a state per
+//! literal character. The intersection runs to the end of whatever shape it is given, so an
+//! unanchored query's trailing wildcard would traverse every one of those states -- which is why
+//! the shape is cut down first, to the last part
 //! [`log_surgeon::search::decompose::PlacementTable::last_reachable_part`] says the query's text
 //! can reach.
 //!
-//! This is the division of labour the design rests on:
-//! *how much shape matters* is decided by placement,
-//! which knows where the query's runs can sit,
-//! rather than by letting the automaton stop early and guess.
+//! This is the division of labour the design rests on: *how much shape matters* is decided by
+//! placement, which knows where the query's runs can sit, rather than by letting the automaton stop
+//! early and guess.
 //!
-//! These tests pin the *optimization* rather than the semantics:
-//! the truncated automaton and the full one must produce the same interpretations.
+//! These tests pin the *optimization* rather than the semantics: the truncated automaton and the
+//! full one must produce the same interpretations.
 
 use log_surgeon::nfa::Tnfa;
 use log_surgeon::parsing_spec::LogShapeFragment;
@@ -69,8 +65,7 @@ fn last_reachable_for(
 	table.last_reachable_part()
 }
 
-/// A shape whose variables sit at the front, followed by a long static tail --
-/// the corpus's shape.
+/// A shape whose variables sit at the front, followed by a long static tail -- the corpus's shape.
 fn long_tailed_shape(tail_length: usize) -> String {
 	format!("%level% %word%: {}", "x".repeat(tail_length))
 }
@@ -102,9 +97,9 @@ fn unreachable_tail_is_excluded() {
 
 /// Only the *last* run bounds the reach, since a composition lays its runs down left to right.
 ///
-/// An earlier run may well be placeable late in the shape,
-/// but never in a composition that also places the runs following it,
-/// so taking the union over all runs would truncate far less than is sound.
+/// An earlier run may well be placeable late in the shape, but never in a composition that also
+/// places the runs following it, so taking the union over all runs would truncate far less than is
+/// sound.
 #[test]
 fn reach_is_bounded_by_the_last_run_alone() {
 	let spec: ParsingSpec = test_spec();

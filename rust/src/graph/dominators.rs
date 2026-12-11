@@ -5,8 +5,8 @@ use crate::graph::DfsIndex;
 
 #[derive(Debug, Clone)]
 pub struct Dominators {
-	/// Vertices unreachable from the entry get `usize::MAX`,
-	/// which is always an invalid index into an array/slice.
+	/// Vertices unreachable from the entry get `usize::MAX`, which is always an invalid index into
+	/// an array/slice.
 	pub idom: Vec<usize>,
 	vertices: Vec<DominatorVertex>,
 	original_indices: Vec<usize>,

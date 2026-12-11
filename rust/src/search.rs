@@ -32,10 +32,9 @@ use crate::search::decompose::ShapeModelCache;
 
 /// A shape's automaton, possibly cut short, with what that cut left out.
 ///
-/// See [`SearchString::truncated_automata`]. The tail is what lets the rendering stay
-/// identical to the un-truncated shape's: dropped static text still has to appear as a
-/// trailing `'*'`, because it is text the message contains even though the query does not
-/// constrain it.
+/// See [`SearchString::truncated_automata`]. The tail is what lets the rendering stay identical to
+/// the un-truncated shape's: dropped static text still has to appear as a trailing `'*'`, because
+/// it is text the message contains even though the query does not constrain it.
 struct TruncatedShape {
 	automata: Tnfa,
 	/// What the dropped parts (if any) are made of; [`Tail::Empty`] for a complete shape.
@@ -53,8 +52,8 @@ impl SearchString {
 		self.interpretations_for_name(spec, &rows)
 	}
 
-	/// Shape models are cached on `spec` (see [`ParsingSpec::shape_models`]), so searching the
-	/// same shapes more than once reuses each built model instead of rebuilding it per query.
+	/// Shape models are cached on `spec` (see [`ParsingSpec::shape_models`]), so searching the same
+	/// shapes more than once reuses each built model instead of rebuilding it per query.
 	pub fn search_by_log_shapes(
 		&self,
 		spec: &ParsingSpec,
@@ -62,10 +61,9 @@ impl SearchString {
 	) -> Vec<Vec<Interpretation>> {
 		let cache: &ShapeModelCache = spec.shape_models();
 
-		// The query's runs and their fits are shared across every shape:
-		// this is where the composition path gets its leverage,
-		// since a corpus mentions the same few rules over and over,
-		// and a rule's behaviour on a run does not depend on the shape referencing it.
+		// The query's runs and their fits are shared across every shape: this is where the
+		// composition path gets its leverage, since a corpus mentions the same few rules over and
+		// over, and a rule's behaviour on a run does not depend on the shape referencing it.
 		let query: Query<'_> = Query::new(self);
 		let fits: RunFitCache = RunFitCache::new();
 
@@ -81,8 +79,8 @@ impl SearchString {
 			.collect::<Vec<_>>()
 	}
 
-	/// Interpretations for `log_shape`, always via the automata,
-	/// bypassing [`crate::search::decompose`].
+	/// Interpretations for `log_shape`, always via the automata, bypassing
+	/// [`crate::search::decompose`].
 	///
 	/// Exposed so that tests can pin [`decompose`] against the engine it is meant to agree with.
 	pub fn interpretations_for_log_shape_via_engine(
@@ -104,10 +102,10 @@ impl SearchString {
 	/// Exposed so that tests can pin a *truncated* automaton (see
 	/// [`ParsingSpec::automata_for_fragments`]) against the full one it stands in for.
 	///
-	/// `dropped` are the parts the automaton is missing from the shape's end, if any.
-	/// It is needed because dropped static text is still reported -- as a trailing `'*'` --
-	/// by the full shape, so a truncated one has to put it back to render identically.
-	/// Pass an empty slice for a complete shape.
+	/// `dropped` are the parts the automaton is missing from the shape's end, if any. It is needed
+	/// because dropped static text is still reported -- as a trailing `'*'` -- by the full shape,
+	/// so a truncated one has to put it back to render identically. Pass an empty slice for a
+	/// complete shape.
 	pub fn interpretations_for_automata(
 		&self,
 		spec: &ParsingSpec,
@@ -117,11 +115,11 @@ impl SearchString {
 		self.interpretations_for_shape(spec, automata, Tail::of_parts(dropped))
 	}
 
-	/// Builds the automaton for shape parts `0..=end`, round-tripping through the model's
-	/// fragments so the parts built are exactly the parts placement reasoned about.
+	/// Builds the automaton for shape parts `0..=end`, round-tripping through the model's fragments
+	/// so the parts built are exactly the parts placement reasoned about.
 	///
-	/// A `ShapeModel` already resolved every variable (see [`ShapeModel::new`]),
-	/// so building from its fragments cannot fail.
+	/// A `ShapeModel` already resolved every variable (see [`ShapeModel::new`]), so building from
+	/// its fragments cannot fail.
 	fn automata_for_prefix(spec: &ParsingSpec, model: &ShapeModel, end: usize) -> Tnfa {
 		let fragments: Vec<LogShapeFragment> = model.fragments_in(0, end);
 		spec.automata_for_fragments(&fragments)
@@ -132,8 +130,8 @@ impl SearchString {
 impl SearchString {
 	/// This query as a regex, symbol for symbol: a wildcard is `.*`.
 	///
-	/// The intersection always runs to the end of the shape,
-	/// so "and then anything" is something the query itself consumes.
+	/// The intersection always runs to the end of the shape, so "and then anything" is something
+	/// the query itself consumes.
 	fn to_regex(&self) -> Regex {
 		Regex::Sequence(Vec::from_iter(
 			self.symbols.iter().map(SymbolicChar::to_regex),
@@ -144,21 +142,18 @@ impl SearchString {
 	///
 	/// Three paths, cheapest first:
 	///
-	/// 1. [`crate::search::decompose::can_match`] on the coarse charset model.
-	///    When it proves the shape cannot match,
-	///    the shape's TNFA is never built and never intersected with the query.
-	/// 2. [`crate::search::decompose::compose`],
-	///    which decomposes the query against the shape directly,
-	///    reusing per-rule simulations across shapes.
-	///    This answers the real question -- which rule instance holds what text --
-	///    without building any automata for the shape.
+	/// 1. [`crate::search::decompose::can_match`] on the coarse charset model. When it proves the
+	///     shape cannot match, the shape's TNFA is never built and never intersected with the
+	///     query.
+	/// 2. [`crate::search::decompose::compose`], which decomposes the query against the shape
+	///     directly, reusing per-rule simulations across shapes. This answers the real question --
+	///     which rule instance holds what text -- without building any automata for the shape.
 	/// 3. The engine, when composition declines to conclude (an unreasonable rule, or an exhausted
-	///    budget). This is the slow path that the other two exist to avoid.
+	///     budget). This is the slow path that the other two exist to avoid.
 	///
-	/// Composition is exact because it simulates the rules themselves,
-	/// whereas the prefilter's `can_match` sees only their coarse charsets
-	/// (and variables there may match the empty string, which a rule like `[a-z]+` cannot),
-	/// so only the prefilter's "no" is a proof.
+	/// Composition is exact because it simulates the rules themselves, whereas the prefilter's
+	/// `can_match` sees only their coarse charsets (and variables there may match the empty string,
+	/// which a rule like `[a-z]+` cannot), so only the prefilter's "no" is a proof.
 	fn interpretations_for_log_shape(
 		&self,
 		spec: &ParsingSpec,
@@ -187,10 +182,9 @@ impl SearchString {
 			return interpretations;
 		}
 
-		// Composition declined to conclude, so build the shape's automaton and use the engine.
-		// The table still bounds where the query's literal text can sit,
-		// which is what decides how much of the shape has to be built;
-		// see [`Self::truncated_automata`].
+		// Composition declined to conclude, so build the shape's automaton and use the engine. The
+		// table still bounds where the query's literal text can sit, which is what decides how much
+		// of the shape has to be built; see [`Self::truncated_automata`].
 		let truncated: TruncatedShape = self.truncated_automata(spec, model, query, &maybe_table);
 		let interpretations: Vec<Interpretation> =
 			self.interpretations_for_shape(spec, &truncated.automata, truncated.dropped);
@@ -201,30 +195,27 @@ impl SearchString {
 
 	/// The shape's automaton, truncated to the parts the query can actually reach.
 	///
-	/// Real shapes carry very long tails of static text -- tens of thousands of characters --
-	/// while their variables cluster near the front,
-	/// and one state is emitted per literal character.
-	/// A query that is not anchored at the end ends in a wildcard,
-	/// and that wildcard consumes everything past its last literal run,
-	/// so those trailing states are built and intersected only to be matched by `.*`.
+	/// Real shapes carry very long tails of static text -- tens of thousands of characters -- while
+	/// their variables cluster near the front, and one state is emitted per literal character. A
+	/// query that is not anchored at the end ends in a wildcard, and that wildcard consumes
+	/// everything past its last literal run, so those trailing states are built and intersected
+	/// only to be matched by `.*`.
 	///
 	/// [`PlacementTable::last_reachable_part`] bounds every placement of every run, so no literal
 	/// character of the query can land beyond it. Truncating there is exactly "do not simulate the
-	/// query's trailing wildcard": the parts dropped are the ones it would have consumed.
-	/// Nothing is truncated when the query is anchored at the end (it must consume the shape
-	/// through to its end), when the last part is reachable anyway, or when the table itself
-	/// was incomplete and so does not bound the reach.
+	/// query's trailing wildcard": the parts dropped are the ones it would have consumed. Nothing
+	/// is truncated when the query is anchored at the end (it must consume the shape through to its
+	/// end), when the last part is reachable anyway, or when the table itself was incomplete and so
+	/// does not bound the reach.
 	///
-	/// Only the *tail* is dropped. The head must be kept verbatim --
-	/// the query's leading wildcard still has to traverse it,
-	/// and replacing it with `.*` would be a superset,
-	/// letting runs straddle where the real static text forbids it
-	/// and inventing interpretations the full shape does not have.
+	/// Only the *tail* is dropped. The head must be kept verbatim -- the query's leading wildcard
+	/// still has to traverse it, and replacing it with `.*` would be a superset, letting runs
+	/// straddle where the real static text forbids it and inventing interpretations the full shape
+	/// does not have.
 	///
-	/// The automaton for the kept prefix is built from the model's own fragments,
-	/// never from the shape string,
-	/// so the parts built are exactly the parts placement reasoned about
-	/// (see [`SearchString::automata_for_prefix`]).
+	/// The automaton for the kept prefix is built from the model's own fragments, never from the
+	/// shape string, so the parts built are exactly the parts placement reasoned about (see
+	/// [`SearchString::automata_for_prefix`]).
 	fn truncated_automata(
 		&self,
 		spec: &ParsingSpec,
@@ -258,11 +249,10 @@ impl SearchString {
 
 		TruncatedShape {
 			automata: SearchString::automata_for_prefix(spec, model, end),
-			// Dropped static text is still reported by the full shape, as a trailing `'*'` --
-			// it is text the message contains even though the query says nothing about it --
-			// so the truncated rendering has to put that back.
-			// A tail of only rule references needs nothing:
-			// those are unconstrained captures, which are omitted either way.
+			// Dropped static text is still reported by the full shape, as a trailing `'*'` -- it is
+			// text the message contains even though the query says nothing about it -- so the
+			// truncated rendering has to put that back. A tail of only rule references needs
+			// nothing: those are unconstrained captures, which are omitted either way.
 			dropped: Tail::of_parts(&model.parts[(end + 1)..]),
 		}
 	}
@@ -287,9 +277,9 @@ impl SearchString {
 					Vec::from_iter(compositions.iter().map(|composition| {
 						composition.to_interpretation(spec, model, query, fits)
 					}));
-				// The engine's callers expect a canonical, duplicate-free set;
-				// distinct compositions can render identically once positions collapse
-				// to the same sub-queries.
+				// The engine's callers expect a canonical, duplicate-free set; distinct
+				// compositions can render identically once positions collapse to the same
+				// sub-queries.
 				interpretations.sort();
 				interpretations.dedup();
 				Some(interpretations)
@@ -313,8 +303,8 @@ impl SearchString {
 			interpretations.extend(potential_interpretations.into_iter());
 		}
 
-		// Each row is deduplicated by covering on its own; rows of one name can still
-		// produce interpretations that cover each other, so do it once more across rows.
+		// Each row is deduplicated by covering on its own; rows of one name can still produce
+		// interpretations that cover each other, so do it once more across rows.
 		Interpretation::dedup_covered_interpretations(&mut interpretations);
 
 		interpretations
@@ -322,22 +312,19 @@ impl SearchString {
 
 	/// Interpretations of this query against a shape's automaton.
 	///
-	/// The intersection always runs **to the end**:
-	/// a state accepts only when the shape's automaton and the query's accept together.
-	/// End-anchoring is therefore not a mode here --
-	/// the query is used exactly as written,
-	/// and a trailing wildcard (`*foo*`, `foo*`) is a real `.*` the intersection consumes.
+	/// The intersection always runs **to the end**: a state accepts only when the shape's automaton
+	/// and the query's accept together. End-anchoring is therefore not a mode here -- the query is
+	/// used exactly as written, and a trailing wildcard (`*foo*`, `foo*`) is a real `.*` the
+	/// intersection consumes.
 	///
-	/// That wildcard means the automaton must traverse whatever remains of the shape,
-	/// which is why `shape_nfa` should already have been cut down to the part the query can reach;
-	/// see [`Self::truncated_automata`].
-	/// That division of labour is the point:
-	/// deciding *how much shape matters* belongs to placement,
-	/// which knows where the query's text can sit, not to the intersection,
-	/// which would otherwise have to guess by stopping early.
+	/// That wildcard means the automaton must traverse whatever remains of the shape, which is why
+	/// `shape_nfa` should already have been cut down to the part the query can reach; see
+	/// [`Self::truncated_automata`]. That division of labour is the point: deciding *how much shape
+	/// matters* belongs to placement, which knows where the query's text can sit, not to the
+	/// intersection, which would otherwise have to guess by stopping early.
 	///
-	/// `dropped` is what is missing from the end of `shape_nfa`, if it was truncated;
-	/// see [`TruncatedShape`].
+	/// `dropped` is what is missing from the end of `shape_nfa`, if it was truncated; see
+	/// [`TruncatedShape`].
 	fn interpretations_for_shape(
 		&self,
 		spec: &ParsingSpec,
@@ -369,12 +356,12 @@ impl SearchString {
 			let mut leaf_queries: Vec<LeafQuery> = LeafQuery::from_path(path);
 
 			if !anchored_end {
-				// An unanchored query says nothing about the tail of the message,
-				// so every rule reference after its last literal character is
-				// unconstrained and is dropped (composition omits exactly these).
+				// An unanchored query says nothing about the tail of the message, so every rule
+				// reference after its last literal character is unconstrained and is dropped
+				// (composition omits exactly these).
 				let trimmed: Tail = Self::truncate_to_last_constrained(&mut leaf_queries);
-				// What was trimmed, together with what truncation dropped from the
-				// shape's automaton, is the tail the rendering must still account for.
+				// What was trimmed, together with what truncation dropped from the shape's
+				// automaton, is the tail the rendering must still account for.
 				(trimmed.or(dropped)).finish_unanchored(&mut leaf_queries);
 			}
 
@@ -390,15 +377,14 @@ impl SearchString {
 
 	/// Drops the sub-queries past the last one the query constrains, and classifies them.
 	///
-	/// A capture past the last constrained sub-query is vacuous (the query says nothing
-	/// about it); a static one is kept as-is to the left of `last_constrained` only when
-	/// it sits between two constrained parts. Trailing static text is reported by
-	/// [`Tail::finish_unanchored`], so it is classified here rather than kept.
+	/// A capture past the last constrained sub-query is vacuous (the query says nothing about it);
+	/// a static one is kept as-is to the left of `last_constrained` only when it sits between two
+	/// constrained parts. Trailing static text is reported by [`Tail::finish_unanchored`], so it is
+	/// classified here rather than kept.
 	///
-	/// Positional identity is unharmed because it is read left to right --
-	/// the first `n` sub-queries still correspond to the first `n` shape parts --
-	/// so only trailing entries may go,
-	/// and a *leading* or *interior* vacuous capture is always retained.
+	/// Positional identity is unharmed because it is read left to right -- the first `n`
+	/// sub-queries still correspond to the first `n` shape parts -- so only trailing entries may
+	/// go, and a *leading* or *interior* vacuous capture is always retained.
 	fn truncate_to_last_constrained(leaf_queries: &mut Vec<LeafQuery>) -> Tail {
 		let last_constrained: Option<usize> = leaf_queries.iter().rposition(|leaf_query| {
 			leaf_query

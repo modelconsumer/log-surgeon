@@ -27,15 +27,15 @@ fn ip_address() {
 }
 
 /// Assert the structural invariants of an event, and render it one line per match:
-/// `#i fully.qualified.name "lexeme" parent=#p [leaf] [enc=n]`,
-/// preceded by a line with the event's message.
+/// `#i fully.qualified.name "lexeme" parent=#p [leaf] [enc=n]`, preceded by a line with the event's
+/// message.
 ///
 /// Checked:
 ///
 /// - the documented sort order ([`LogEvent::check_invariants`]);
 /// - `root_indices` and `leaf_indices` list exactly the roots and leaves, in order;
-/// - a root is its own parent; a sub-rule's parent comes earlier, contains its range,
-///   and is the parent capture in the spec;
+/// - a root is its own parent; a sub-rule's parent comes earlier, contains its range, and is the
+///     parent capture in the spec;
 /// - `is_leaf` agrees with the spec;
 /// - the FFI pointers (parent, lexeme, names) agree with the safe fields.
 fn render(event: &LogEvent<'_>) -> Vec<String> {
@@ -100,12 +100,11 @@ fn render(event: &LogEvent<'_>) -> Vec<String> {
 	lines
 }
 
-/// Parse all of `input`, rendering every event with [`render`].
-/// If `reset_after_each`, [`Parser::reset`] is called after every event,
-/// and parsing resumes from the returned position.
+/// Parse all of `input`, rendering every event with [`render`]. If `reset_after_each`,
+/// [`Parser::reset`] is called after every event, and parsing resumes from the returned position.
 ///
-/// Also checks that the events tile the input exactly,
-/// i.e. each call's `*pos` is where the next event starts.
+/// Also checks that the events tile the input exactly, i.e. each call's `*pos` is where the next
+/// event starts.
 fn parse_all(parser: &mut Parser, input: &str, reset_after_each: bool) -> Vec<Vec<String>> {
 	let mut events: Vec<Vec<String>> = Vec::new();
 	let mut pos: usize = 0;
@@ -126,8 +125,8 @@ fn parse_all(parser: &mut Parser, input: &str, reset_after_each: bool) -> Vec<Ve
 	events
 }
 
-/// A `header` rule with nested, repeated, and alternated captures, and an encoding
-/// on some of its leaves.
+/// A `header` rule with nested, repeated, and alternated captures, and an encoding on some of its
+/// leaves.
 fn spec_with_structured_header() -> Arc<ParsingSpec> {
 	let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
 	builder
@@ -150,14 +149,12 @@ fn spec_with_structured_header() -> Arc<ParsingSpec> {
 	Arc::new(builder.build())
 }
 
-/// The header that separates two events belongs to the second.
-/// Its captures are relative to that event and their parents index into that event,
-/// however the header got there (found while parsing the previous event, see
-/// [`crate::lexer::Lexer::unread`]).
+/// The header that separates two events belongs to the second. Its captures are relative to that
+/// event and their parents index into that event, however the header got there (found while parsing
+/// the previous event, see [`crate::lexer::Lexer::unread`]).
 ///
-/// Covers a continuation line, a repeated capture (`tag`),
-/// each alternative of `lvl`, encodings on header leaves,
-/// and a header that is the last thing in the input (no trailing newline).
+/// Covers a continuation line, a repeated capture (`tag`), each alternative of `lvl`, encodings on
+/// header leaves, and a header that is the last thing in the input (no trailing newline).
 #[test]
 fn header_with_captures_separates_events() {
 	let spec: Arc<ParsingSpec> = spec_with_structured_header();
@@ -217,12 +214,11 @@ fn header_with_captures_separates_events() {
 	assert_eq!(events, expected);
 }
 
-/// Resetting after every event and resuming from the returned position
-/// (as when refilling a buffer) gives the same events:
-/// the header is found again instead of replayed from the lexer.
+/// Resetting after every event and resuming from the returned position (as when refilling a buffer)
+/// gives the same events: the header is found again instead of replayed from the lexer.
 ///
-/// Header mode is forgotten on reset,
-/// but every resumed event starts with a header, which re-enables it.
+/// Header mode is forgotten on reset, but every resumed event starts with a header, which
+/// re-enables it.
 #[test]
 fn reset_and_resume_at_header() {
 	let spec: Arc<ParsingSpec> = spec_with_structured_header();
@@ -233,8 +229,8 @@ fn reset_and_resume_at_header() {
 	assert_eq!(with_resets, uninterrupted);
 }
 
-/// A header that is the last thing in the input is still its own event,
-/// for a capture-less (leaf, encoded) header, with or without a trailing newline.
+/// A header that is the last thing in the input is still its own event, for a capture-less (leaf,
+/// encoded) header, with or without a trailing newline.
 #[test]
 fn trailing_header_is_an_event() {
 	let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
@@ -275,8 +271,8 @@ fn trailing_header_is_an_event() {
 	);
 }
 
-/// After [`Parser::reset`], nothing from the previous input carries over,
-/// in particular not the next event's header that the lexer was holding.
+/// After [`Parser::reset`], nothing from the previous input carries over, in particular not the
+/// next event's header that the lexer was holding.
 #[test]
 fn reset_between_inputs() {
 	let spec: Arc<ParsingSpec> = spec_with_structured_header();
@@ -299,8 +295,8 @@ fn reset_between_inputs() {
 	);
 }
 
-/// Parse all of `input` with a parser for the spec `definition`, see [`parse_all`].
-/// Also checks that resetting after every event gives the same events.
+/// Parse all of `input` with a parser for the spec `definition`, see [`parse_all`]. Also checks
+/// that resetting after every event gives the same events.
 fn parse_with(definition: &str, input: &str) -> Vec<Vec<String>> {
 	let events: Vec<Vec<String>> = parse_all(&mut crate::parser! { definition }, input, false);
 	let with_resets: Vec<Vec<String>> = parse_all(&mut crate::parser! { definition }, input, true);
@@ -311,13 +307,12 @@ fn parse_with(definition: &str, input: &str) -> Vec<Vec<String>> {
 	events
 }
 
-/// A `header` only separates events when it follows a newline (or starts the input);
-/// e.g. timestamps embedded in a message (`[...]` after `Diagnostics:`)
-/// are ordinary matches, even at the start of a continuation line
-/// when they are preceded by another character (`[`).
+/// A `header` only separates events when it follows a newline (or starts the input); e.g.
+/// timestamps embedded in a message (`[...]` after `Diagnostics:`) are ordinary matches, even at
+/// the start of a continuation line when they are preceded by another character (`[`).
 ///
-/// Before the first separating header, events are separated on newlines.
-/// Blank lines belong to the preceding event.
+/// Before the first separating header, events are separated on newlines. Blank lines belong to the
+/// preceding event.
 #[test]
 fn header_not_after_newline_is_an_ordinary_match() {
 	let definition: &str = r#"
@@ -354,9 +349,9 @@ fn header_not_after_newline_is_an_ordinary_match() {
 	);
 }
 
-/// A non-separating `header` (not after a newline) does not enable header mode;
-/// neither does anything else, so a blank line is then its own (empty) event.
-/// `\r` is not special: in `\r\n` only the `\n` ends a line.
+/// A non-separating `header` (not after a newline) does not enable header mode; neither does
+/// anything else, so a blank line is then its own (empty) event. `\r` is not special: in `\r\n`
+/// only the `\n` ends a line.
 #[test]
 fn header_mode_starts_at_first_separating_header() {
 	let definition: &str = r#"
@@ -389,12 +384,10 @@ fn header_mode_starts_at_first_separating_header() {
 	);
 }
 
-/// Only a match of the rule *named* `header` separates events:
-/// at a line start where another rule matches longer (`kv`),
-/// or where an earlier rule with the same pattern wins the tie (`int`),
-/// there is no header, so the line is a continuation (header mode)
-/// or header mode is never entered (newline mode).
-/// An integer priority lets `header` win the tie instead.
+/// Only a match of the rule *named* `header` separates events: at a line start where another rule
+/// matches longer (`kv`), or where an earlier rule with the same pattern wins the tie (`int`),
+/// there is no header, so the line is a continuation (header mode) or header mode is never entered
+/// (newline mode). An integer priority lets `header` win the tie instead.
 #[test]
 fn header_must_win_the_match_to_separate() {
 	let longer: &str = r#"
@@ -441,8 +434,8 @@ fn header_must_win_the_match_to_separate() {
 	);
 }
 
-/// A match spanning newlines (`stackTrace`) does not end the event in newline mode;
-/// the event ends at the first newline *outside* a match.
+/// A match spanning newlines (`stackTrace`) does not end the event in newline mode; the event ends
+/// at the first newline *outside* a match.
 #[test]
 fn match_spanning_newlines_stays_in_one_event() {
 	let definition: &str = concat!(
@@ -486,8 +479,8 @@ fn match_spanning_newlines_stays_in_one_event() {
 	);
 }
 
-/// Gotcha: a newline consumed by a match is not "a newline" for event separation,
-/// so a `header` right after it does not separate events.
+/// Gotcha: a newline consumed by a match is not "a newline" for event separation, so a `header`
+/// right after it does not separate events.
 #[test]
 fn header_after_newline_inside_a_match_does_not_separate() {
 	let definition: &str = r#"
@@ -506,10 +499,9 @@ fn header_after_newline_inside_a_match_does_not_separate() {
 	);
 }
 
-/// A start-unanchored rule (`javaHash`) matches mid-token,
-/// and starting at the `@` delimiter it beats the anchored `objectHash`
-/// that could start right after it (earliest start wins over rule order),
-/// whether the `@` follows a non-delimiter or a delimiter.
+/// A start-unanchored rule (`javaHash`) matches mid-token, and starting at the `@` delimiter it
+/// beats the anchored `objectHash` that could start right after it (earliest start wins over rule
+/// order), whether the `@` follows a non-delimiter or a delimiter.
 #[test]
 fn start_unanchored_rule_wins_by_starting_earlier() {
 	let definition: &str = r#"
@@ -544,10 +536,9 @@ fn start_unanchored_rule_wins_by_starting_earlier() {
 	);
 }
 
-/// End-unanchored rules (`numWithUnit`, `hostPort`) still match
-/// before sentence-final punctuation (`.` is not a delimiter),
-/// or any other non-delimiter (`12bytesx`);
-/// and as the longer match they win over `int_fallback` from the same start.
+/// End-unanchored rules (`numWithUnit`, `hostPort`) still match before sentence-final punctuation
+/// (`.` is not a delimiter), or any other non-delimiter (`12bytesx`); and as the longer match they
+/// win over `int_fallback` from the same start.
 #[test]
 fn end_unanchored_rules_match_before_punctuation() {
 	let definition: &str = r#"
@@ -593,8 +584,8 @@ fn end_unanchored_rules_match_before_punctuation() {
 	);
 }
 
-/// `^` and `$` apply to the whole alternation, i.e. `^NEW|RUNNING$` is `^(NEW|RUNNING)$`,
-/// unlike common regex syntax where they would bind to the first/last alternative only.
+/// `^` and `$` apply to the whole alternation, i.e. `^NEW|RUNNING$` is `^(NEW|RUNNING)$`, unlike
+/// common regex syntax where they would bind to the first/last alternative only.
 #[test]
 fn anchors_apply_to_the_whole_alternation() {
 	let definition: &str = r#"
@@ -614,11 +605,10 @@ fn anchors_apply_to_the_whole_alternation() {
 	);
 }
 
-/// An optional literal prefix (`ContainerId: `) is included when present,
-/// since the match then starts earlier;
-/// if the prefix is malformed (two spaces), the rule still matches without it.
-/// Being anchored, the rule does not match inside a token (`xcontainer_5_6`),
-/// which leaves only the integers after the `_` delimiters.
+/// An optional literal prefix (`ContainerId: `) is included when present, since the match then
+/// starts earlier; if the prefix is malformed (two spaces), the rule still matches without it.
+/// Being anchored, the rule does not match inside a token (`xcontainer_5_6`), which leaves only the
+/// integers after the `_` delimiters.
 #[test]
 fn optional_prefix_extends_match_leftwards() {
 	let definition: &str = concat!(
@@ -648,12 +638,12 @@ fn optional_prefix_extends_match_leftwards() {
 	);
 }
 
-/// Several rules share the name `key_value`; one is picked per match by
-/// longest match, then order (`int_value` before `hex_value` for `12`).
-/// `str_value` only wins when it is strictly longer (`12x`).
+/// Several rules share the name `key_value`; one is picked per match by longest match, then order
+/// (`int_value` before `hex_value` for `12`). `str_value` only wins when it is strictly longer
+/// (`12x`).
 ///
-/// Placeholder references (`(?<int>)`) are substituted in place
-/// and are not sub-rules themselves, so `key_value.int_value` is a leaf.
+/// Placeholder references (`(?<int>)`) are substituted in place and are not sub-rules themselves,
+/// so `key_value.int_value` is a leaf.
 #[test]
 fn same_name_rules_disambiguated_by_length_then_order() {
 	let definition: &str = r#"
@@ -690,8 +680,8 @@ fn same_name_rules_disambiguated_by_length_then_order() {
 	);
 }
 
-/// Root rule matches never nest: once `key_value` consumes the pool ID as its value,
-/// `blockPoolID` does not also match inside it (only on its own, later).
+/// Root rule matches never nest: once `key_value` consumes the pool ID as its value, `blockPoolID`
+/// does not also match inside it (only on its own, later).
 #[test]
 fn root_matches_do_not_nest() {
 	let definition: &str = r#"
@@ -715,10 +705,9 @@ fn root_matches_do_not_nest() {
 	);
 }
 
-/// Repeated sub-rule names under different parents (`used`/`total`)
-/// are distinguished by their fully qualified names.
-/// The longer `physicalMemory` absorbs the `byteSize`s inside it;
-/// where it fails to match (`-1B`), `byteSize` matches on its own.
+/// Repeated sub-rule names under different parents (`used`/`total`) are distinguished by their
+/// fully qualified names. The longer `physicalMemory` absorbs the `byteSize`s inside it; where it
+/// fails to match (`-1B`), `byteSize` matches on its own.
 #[test]
 fn longer_rule_absorbs_shorter_ones() {
 	let definition: &str = concat!(
@@ -753,9 +742,8 @@ fn longer_rule_absorbs_shorter_ones() {
 	);
 }
 
-/// A negated class that does not exclude every delimiter
-/// lets a match run over delimiters (`,` in `DFSClient_...,`)
-/// up to one that it does exclude.
+/// A negated class that does not exclude every delimiter lets a match run over delimiters (`,` in
+/// `DFSClient_...,`) up to one that it does exclude.
 #[test]
 fn negated_class_spans_delimiters() {
 	let definition: &str = r#"
@@ -772,9 +760,9 @@ fn negated_class_spans_delimiters() {
 	);
 }
 
-/// A nullable capture and a following sibling can start at the same position.
-/// Visiting them in pattern order keeps leaves left-to-right,
-/// so [`LogEvent`]'s `Debug` impl does not attempt to slice backwards.
+/// A nullable capture and a following sibling can start at the same position. Visiting them in
+/// pattern order keeps leaves left-to-right, so [`LogEvent`]'s `Debug` impl does not attempt to
+/// slice backwards.
 #[test]
 fn same_start_leaves_render_left_to_right() {
 	let definition: &str = r#"
@@ -797,8 +785,8 @@ fn same_start_leaves_render_left_to_right() {
 	assert_eq!(format!("{event:?}"), "(?<r.a>)(?<r.b>y)");
 }
 
-/// Identical capture IDs and touching ranges do not distinguish occurrences.
-/// Check the index of the actual parent and the order exposed by both Rust and FFI.
+/// Identical capture IDs and touching ranges do not distinguish occurrences. Check the index of the
+/// actual parent and the order exposed by both Rust and FFI.
 #[test]
 fn repeated_capture_occurrences_keep_their_children() {
 	for (pattern, input, expected, debug) in [
@@ -870,9 +858,8 @@ fn trailing_empty_leaf_precedes_adjacent_token() {
 	assert_eq!(format!("{event:?}"), "a(?<first.e>)(?<second>b)");
 }
 
-/// With no match, the split engine's byte scan skips the whole remaining gap
-/// without decoding it. The parser must reject invalid UTF-8 rather than
-/// constructing an invalid `str` from the gap.
+/// With no match, the split engine's byte scan skips the whole remaining gap without decoding it.
+/// The parser must reject invalid UTF-8 rather than constructing an invalid `str` from the gap.
 #[test]
 #[should_panic(expected = "invalid UTF-8 in static text")]
 fn invalid_static_text_without_match_panics() {
@@ -888,9 +875,8 @@ fn invalid_static_text_before_match_panics() {
 	let _ = parser.next_event(b"ab\xff\xfecd 12", &mut 0);
 }
 
-/// Repeated nullable captures produce equal matches.
-/// [`LogEvent::check_invariants`] therefore allows equal adjacent entries,
-/// and `Debug` still renders them left-to-right.
+/// Repeated nullable captures produce equal matches. [`LogEvent::check_invariants`] therefore
+/// allows equal adjacent entries, and `Debug` still renders them left-to-right.
 #[test]
 fn repeated_nullable_captures_are_equal_matches() {
 	let definition: &str = r#"

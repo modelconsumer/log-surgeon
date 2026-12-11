@@ -42,9 +42,8 @@ pub struct ParsingSpecBuilder {
 
 /// A `ParsingSpec` is conceptually a list of rules and a set of delimiter characters.
 ///
-/// [`Rule`]s may be added with a specific integer priority;
-/// larger integer value means higher priority.
-/// Within a priority level, rules are prioritized by insertion order.
+/// [`Rule`]s may be added with a specific integer priority; larger integer value means higher
+/// priority. Within a priority level, rules are prioritized by insertion order.
 ///
 #[derive(Debug, Clone)]
 pub struct ParsingSpec {
@@ -55,9 +54,8 @@ pub struct ParsingSpec {
 
 	pub encodings: Vec<Arc<Encoding>>,
 
-	/// DFA used for lexing/parsing:
-	/// determine which root rule matched, without executing tags for matching sub-rules.
-	/// Should be constructed and executed with anchor/lookaround characters.
+	/// DFA used for lexing/parsing: determine which root rule matched, without executing tags for
+	/// matching sub-rules. Should be constructed and executed with anchor/lookaround characters.
 	pub combined_dfa: FlattenedDfa,
 
 	/// Whether any rule lacks `^`.
@@ -66,31 +64,29 @@ pub struct ParsingSpec {
 	/// Whether the byte is an ASCII delimiter (a delimiter character < 0x80).
 	pub is_ascii_delimiter: [bool; 0x80],
 
-	/// What the lexer scans for: ASCII delimiters, lead bytes of non-ASCII delimiters,
-	/// and (when exact, see [`unanchored_scan`]) the first bytes of unanchored rules.
+	/// What the lexer scans for: ASCII delimiters, lead bytes of non-ASCII delimiters, and (when
+	/// exact, see [`unanchored_scan`]) the first bytes of unanchored rules.
 	///
-	/// May match more than these (a lead byte shared with a non-delimiter,
-	/// or [`ByteSet::is_exact`] being false);
-	/// the lexer re-checks every hit, so a false positive only costs a re-check.
+	/// May match more than these (a lead byte shared with a non-delimiter, or [`ByteSet::is_exact`]
+	/// being false); the lexer re-checks every hit, so a false positive only costs a re-check.
 	///
-	/// WARNING: it must never match a UTF-8 continuation byte (`0x80..=0xBF`), even falsely,
-	/// so that every hit is the start of a scalar (the lexer decodes and probes hits).
-	/// This holds because no member is a continuation byte,
-	/// and a [`ByteSet`] only falsely matches bytes whose high nibble some member has
-	/// (`0x8`-`0xB` never do).
-	/// Checked by a `debug_assert!` in [`ParsingSpecBuilder::build`].
+	/// WARNING: it must never match a UTF-8 continuation byte (`0x80..=0xBF`), even falsely, so
+	/// that every hit is the start of a scalar (the lexer decodes and probes hits). This holds
+	/// because no member is a continuation byte, and a [`ByteSet`] only falsely matches bytes whose
+	/// high nibble some member has (`0x8`-`0xB` never do). Checked by a `debug_assert!` in
+	/// [`ParsingSpecBuilder::build`].
 	pub scan: ByteSet,
-	/// First-byte scan over the startable byte set of the *unanchored* rules
-	/// (the post-lookbehind states for a non-delimiter probe; see design B).
-	/// `None` (run [`FlattenedDfa::execute_leftmost`] over everything) when there are
-	/// unanchored rules but their set is inexact or too dense to be worthwhile.
+	/// First-byte scan over the startable byte set of the *unanchored* rules (the post-lookbehind
+	/// states for a non-delimiter probe; see design B). `None` (run
+	/// [`FlattenedDfa::execute_leftmost`] over everything) when there are unanchored rules but
+	/// their set is inexact or too dense to be worthwhile.
 	pub unanchored_scan: Option<ByteSet>,
 
-	/// Prefilter models for log-shape search, built on demand and shared across
-	/// [`Parser`]s created from this spec.
+	/// Prefilter models for log-shape search, built on demand and shared across [`Parser`]s created
+	/// from this spec.
 	///
-	/// A spec is long-lived and typically searched repeatedly against the same set of shapes,
-	/// so this turns a per-query cost into a per-shape one. See [`ShapeModelCache`].
+	/// A spec is long-lived and typically searched repeatedly against the same set of shapes, so
+	/// this turns a per-query cost into a per-shape one. See [`ShapeModelCache`].
 	shape_models: ShapeModelCache,
 }
 
@@ -161,8 +157,8 @@ impl ParsingSpecBuilder {
 		self.add_rule_with_priority(0, name, pattern)
 	}
 
-	/// Adds a rule with the given priority; larger integer value has higher priority.
-	/// Within a priority level, rules are prioritized by insertion order.
+	/// Adds a rule with the given priority; larger integer value has higher priority. Within a
+	/// priority level, rules are prioritized by insertion order.
 	///
 	/// Panics if `name` is empty or one of the reserved words:
 	///
@@ -313,36 +309,34 @@ impl ParsingSpecBuilder {
 			dfa_for_parsing
 		});
 
-		// `probe` is a representative non-delimiter lookbehind character.
-		// The combined DFA's first transition is on the lookbehind,
-		// and only distinguishes delimiters (which `^` rules require) from everything else
-		// (see `lookaround_transitions`), so every non-delimiter leads to the same state:
-		// the one where only unanchored rules are alive.
-		// The first ASCII non-delimiter (usually `'\0'`) is just a convenient choice.
-		// `None` only if every ASCII character is a delimiter;
-		// that just disables the unanchored scan (a non-ASCII probe would also do).
+		// `probe` is a representative non-delimiter lookbehind character. The combined DFA's first
+		// transition is on the lookbehind, and only distinguishes delimiters (which `^` rules
+		// require) from everything else (see `lookaround_transitions`), so every non-delimiter
+		// leads to the same state: the one where only unanchored rules are alive. The first ASCII
+		// non-delimiter (usually `'\0'`) is just a convenient choice. `None` only if every ASCII
+		// character is a delimiter; that just disables the unanchored scan (a non-ASCII probe would
+		// also do).
 		let probe: Option<u32> =
 			(0..0x80).find(|&b: &u32| !self.delimiters.contains(char::from_u32(b).unwrap()));
 
-		// The bytes an unanchored rule may start with: the startable bytes after `probe`.
-		// Empty if there are no unanchored rules (the lexer then only probes boundaries).
+		// The bytes an unanchored rule may start with: the startable bytes after `probe`. Empty if
+		// there are no unanchored rules (the lexer then only probes boundaries).
 		let unanchored_bytes: Vec<u8> = match probe {
 			Some(probe) if has_unanchored_rules => combined_dfa.initial_bytes(probe),
 			_ => Vec::new(),
 		};
 
-		// The unanchored scan, only if the set is non-empty, sparse, and exactly
-		// representable: the lexer relies on `contains` to classify hits.
-		// A scan stopping at most bytes loses to the general engine
-		// (`execute_leftmost`, used when this is `None` but there are unanchored rules);
-		// 64 is a guess, to be tuned.
-		let unanchored_scan: Option<ByteSet> =
-			if !unanchored_bytes.is_empty() && unanchored_bytes.len() <= 64 {
-				Some(ByteSet::from_bytes(unanchored_bytes.iter().copied()))
-					.filter(ByteSet::is_exact)
-			} else {
-				None
-			};
+		// The unanchored scan, only if the set is non-empty, sparse, and exactly representable: the
+		// lexer relies on `contains` to classify hits. A scan stopping at most bytes loses to the
+		// general engine (`execute_leftmost`, used when this is `None` but there are unanchored
+		// rules); 64 is a guess, to be tuned.
+		let unanchored_scan: Option<ByteSet> = if !unanchored_bytes.is_empty()
+			&& unanchored_bytes.len() <= 64
+		{
+			Some(ByteSet::from_bytes(unanchored_bytes.iter().copied())).filter(ByteSet::is_exact)
+		} else {
+			None
+		};
 
 		// Only ASCII delimiters: every byte of a multi-byte scalar is >= 0x80.
 		let mut is_ascii_delimiter: [bool; 0x80] = [false; 0x80];
@@ -352,12 +346,11 @@ impl ParsingSpecBuilder {
 			}
 		}
 
-		// ASCII delimiters directly; non-ASCII delimiters via their lead byte,
-		// with membership confirmed at scan-hit time (a superset is fine,
-		// but never a continuation byte; see the warning on `ParsingSpec::scan`).
-		// The unanchored first bytes only when the lexer uses the unanchored scan;
-		// otherwise it uses `execute_leftmost` (or has no unanchored rules)
-		// and they would only cause extra hits.
+		// ASCII delimiters directly; non-ASCII delimiters via their lead byte, with membership
+		// confirmed at scan-hit time (a superset is fine, but never a continuation byte; see the
+		// warning on `ParsingSpec::scan`). The unanchored first bytes only when the lexer uses the
+		// unanchored scan; otherwise it uses `execute_leftmost` (or has no unanchored rules) and
+		// they would only cause extra hits.
 		let delimiter_bytes = self.delimiters.chars().map(|ch: char| {
 			if ch.is_ascii() {
 				ch as u8
@@ -414,16 +407,15 @@ pub static BLANK: ParsingSpec = ParsingSpec {
 };
 
 impl ParsingSpec {
-	/// The shape-model cache backing
-	/// [`crate::search::SearchString::search_by_log_shapes`].
+	/// The shape-model cache backing [`crate::search::SearchString::search_by_log_shapes`].
 	pub fn shape_models(&self) -> &ShapeModelCache {
 		&self.shape_models
 	}
 
 	/// Create a new [`Parser`] that shares this spec.
 	///
-	/// Parsers are cheap to create once the spec and its DFA have been built,
-	/// and each caller owns a mutable parser; there may be many parsers per spec.
+	/// Parsers are cheap to create once the spec and its DFA have been built, and each caller owns
+	/// a mutable parser; there may be many parsers per spec.
 	pub fn create_parser(self: &Arc<Self>) -> Parser {
 		Parser::new(self.clone())
 	}
@@ -460,28 +452,24 @@ impl ParsingSpec {
 		}
 	}
 
-	/// Converts a shape string to a regular expression.
-	/// References to rules (by name) should be enclosed with percent symbols as `%foo.bar%`.
-	/// Returns `Err(name)` if a name is not found.
+	/// Converts a shape string to a regular expression. References to rules (by name) should be
+	/// enclosed with percent symbols as `%foo.bar%`. Returns `Err(name)` if a name is not found.
 	pub fn automata_for_shape(&self, shape: &str) -> Result<Tnfa, String> {
 		self.automata_for_fragments(&self.split_log_shape(shape))
 	}
 
 	/// Converts a sequence of shape fragments to an automaton.
 	///
-	/// Split out from [`Self::automata_for_shape`] so a caller can build a **prefix** of a shape.
-	/// A query that is not anchored at the end finishes with a wildcard
-	/// that consumes everything past its last literal run,
-	/// so shape parts beyond that run only ever match `.*` and need never be built.
-	/// Real shapes carry tens of thousands of characters of trailing static text,
-	/// and one state is emitted per character,
-	/// so not building it is the difference between a ~20-state intersection
-	/// and a ~20 000-state one.
+	/// Split out from [`Self::automata_for_shape`] so a caller can build a **prefix** of a shape. A
+	/// query that is not anchored at the end finishes with a wildcard that consumes everything past
+	/// its last literal run, so shape parts beyond that run only ever match `.*` and need never be
+	/// built. Real shapes carry tens of thousands of characters of trailing static text, and one
+	/// state is emitted per character, so not building it is the difference between a ~20-state
+	/// intersection and a ~20 000-state one.
 	///
-	/// Note the elided tail is dropped outright rather than replaced by `.*`:
-	/// a wildcard is a *superset* of the text it stands for,
-	/// and would let a run straddle into the tail in ways the real text forbids,
-	/// inventing interpretations the full shape does not have.
+	/// Note the elided tail is dropped outright rather than replaced by `.*`: a wildcard is a
+	/// *superset* of the text it stands for, and would let a run straddle into the tail in ways the
+	/// real text forbids, inventing interpretations the full shape does not have.
 	///
 	/// Returns `Err(name)` if a name is not found.
 	pub fn automata_for_fragments(&self, fragments: &[LogShapeFragment]) -> Result<Tnfa, String> {
@@ -518,8 +506,7 @@ impl ParsingSpec {
 			.fold(Tnfa::epsilon(), |accum, x| accum.concat(&x)))
 	}
 
-	/// Parses/splits a log shape string into fragments.
-	/// Panics on invalid input.
+	/// Parses/splits a log shape string into fragments. Panics on invalid input.
 	pub fn split_log_shape(&self, shape: &str) -> Vec<LogShapeFragment> {
 		const SEPARATOR: char = '%';
 
@@ -590,8 +577,8 @@ impl std::ops::Index<RuleIdx> for ParsingSpec {
 }
 
 impl ParsingSpec {
-	/// The root rule for `idx`, or `None` if `idx` is out of range
-	/// (e.g. [`RuleIdx::NIL`], used for search/encoding automata).
+	/// The root rule for `idx`, or `None` if `idx` is out of range (e.g. [`RuleIdx::NIL`], used for
+	/// search/encoding automata).
 	pub fn maybe_root_rule(&self, idx: RuleIdx) -> Option<&RootRule> {
 		let i: usize = usize::from(u16::from(idx)).checked_sub(1)?;
 		self.rules.get(i)

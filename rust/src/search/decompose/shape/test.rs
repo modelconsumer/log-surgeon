@@ -98,8 +98,8 @@ fn leaf_root_rule_resolves() {
 	let spec: ParsingSpec = leaf_spec();
 	let model: ShapeModel = ShapeModel::new(&spec, "x %level% y");
 
-	// A capture-less root rule is reported under its own name,
-	// matching `automata_for_shape`'s implicit whole-rule capture.
+	// A capture-less root rule is reported under its own name, matching `automata_for_shape`'s
+	// implicit whole-rule capture.
 	let variable: &Variable = model.variables().next().unwrap();
 	assert_eq!(1, variable.alternatives.len());
 	assert_eq!("level", &*variable.alternatives[0].fully_qualified_name);
@@ -108,9 +108,8 @@ fn leaf_root_rule_resolves() {
 #[test]
 #[should_panic(expected = "references non-leaf rule")]
 fn rule_with_nested_captures_panics() {
-	// `blockID` has captures, so it is not a leaf.
-	// A decomposition would have to report `num`/`gen`,
-	// which this model does not carry, so the shape must name a leaf capture instead.
+	// `blockID` has captures, so it is not a leaf. A decomposition would have to report
+	// `num`/`gen`, which this model does not carry, so the shape must name a leaf capture instead.
 	let spec: ParsingSpec = spec_with_rules(&[("blockID", r"blk_(?<num>[0-9]+)_(?<gen>[0-9]+)")]);
 	let _: ShapeModel = ShapeModel::new(&spec, "%blockID%");
 }
@@ -131,9 +130,8 @@ fn leaf_sub_rule_reference_resolves() {
 
 #[test]
 fn variableless_shape_is_modelled() {
-	// A literal-only shape has no variables, but it is still a valid model:
-	// its static text is exactly what a query must reproduce,
-	// so placement and composition handle it like any other.
+	// A literal-only shape has no variables, but it is still a valid model: its static text is
+	// exactly what a query must reproduce, so placement and composition handle it like any other.
 	let spec: ParsingSpec = leaf_spec();
 	let model: ShapeModel = ShapeModel::new(&spec, "plain literal text");
 	assert_eq!(0, model.num_variables());

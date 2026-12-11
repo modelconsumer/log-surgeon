@@ -1,38 +1,35 @@
-//! Tarjan's SCC algorithm.
-//! See <https://en.wikipedia.org/wiki/Tarjan%27s_strongly_connected_components_algorithm>.
+//! Tarjan's SCC algorithm. See
+//! <https://en.wikipedia.org/wiki/Tarjan%27s_strongly_connected_components_algorithm>.
 
 #[cfg(test)]
 mod test;
 
 use crate::graph::DfsIndex;
 
-/// Results of Tarjan's SCC algorithm.
-/// See [`TarjanSccs::tarjan_scc`].
+/// Results of Tarjan's SCC algorithm. See [`TarjanSccs::tarjan_scc`].
 #[derive(Debug, Clone)]
 pub struct TarjanSccs {
 	/// List of SCCs, where an SCC is a list of vertex indices.
 	///
-	/// **Unlike** the standard Tarjan's SCC algorithm,
-	/// which identifies SCCs in a reverse topological sort (of the DAG of the SCCs),
-	/// the output [`TarjanSccs::sccs`] is an (forward) topological sort.
-	/// In other words, if `vertices[0]` is an "entry" or "root",
-	/// its SCC will be the first in `TarjanSccs::sccs`.
+	/// **Unlike** the standard Tarjan's SCC algorithm, which identifies SCCs in a reverse
+	/// topological sort (of the DAG of the SCCs), the output [`TarjanSccs::sccs`] is an (forward)
+	/// topological sort. In other words, if `vertices[0]` is an "entry" or "root", its SCC will be
+	/// the first in `TarjanSccs::sccs`.
 	///
 	/// Further, vertices within an SCC are sorted by [`TarjanVertex::encountered_at`].
 	pub sccs: Vec<Vec<usize>>,
 	/// Additional info associated with each vertex.
 	pub vertices: Vec<TarjanVertex>,
-	/// Mapping [`TarjanVertex::encountered_at`] to original vertex indices;
-	/// (conceptually) `original_indices[vertices[i].encountered_at] == i`
-	/// and `self[self[i].encountered_at] == i` (through [`std::ops::Index`]).
+	/// Mapping [`TarjanVertex::encountered_at`] to original vertex indices; (conceptually)
+	/// `original_indices[vertices[i].encountered_at] == i` and `self[self[i].encountered_at] == i`
+	/// (through [`std::ops::Index`]).
 	original_indices: Vec<usize>,
 }
 
 #[derive(Debug, Clone)]
 pub struct TarjanVertex {
-	/// Order in which vertices are visited by the algorithm.
-	/// Unvisited vertices are initialized with `usize::MAX`,
-	/// which is not a valid index.
+	/// Order in which vertices are visited by the algorithm. Unvisited vertices are initialized
+	/// with `usize::MAX`, which is not a valid index.
 	pub encountered_at: DfsIndex,
 	/// Minimal `encountered_at` among vertices of the corresponding SCC.
 	pub low_link: DfsIndex,
@@ -49,8 +46,8 @@ struct Frame<I> {
 }
 
 impl TarjanSccs {
-	/// Compute [`TarjanSccs`] data from a list of vertices;
-	/// the data refers to the vertices by their original index in the input slice.
+	/// Compute [`TarjanSccs`] data from a list of vertices; the data refers to the vertices by
+	/// their original index in the input slice.
 	///
 	/// See [`TarjanSccs`] for more details on the output.
 	pub fn tarjan_scc<'a, E, T, F, I>(vertices: &'a [T], entries: E, successors: F) -> Self
@@ -75,17 +72,17 @@ impl TarjanSccs {
 		};
 
 		{
-			// For disjoint graphs, `strong_connect` needs to be called on
-			// (at least one vertex of) each connected subgraph.
+			// For disjoint graphs, `strong_connect` needs to be called on (at least one vertex of)
+			// each connected subgraph.
 			for i in entries {
 				this.strong_connect_iterative(vertices, i, &successors);
 			}
 		}
 
 		{
-			// Tarjan's SCC algorithm identifies SCCs
-			// in a reverse topological sort of the DAG of the SCCs;
-			// i.e., the SCC containing the entry state of an NFA/DFA would be ordered last.
+			// Tarjan's SCC algorithm identifies SCCs in a reverse topological sort of the DAG of
+			// the SCCs; i.e., the SCC containing the entry state of an NFA/DFA would be ordered
+			// last.
 			this.sccs.reverse();
 
 			for (scc_idx, scc) in this.sccs.iter().enumerate() {
@@ -98,13 +95,12 @@ impl TarjanSccs {
 		this
 	}
 
-	/// "Iterative" implementation of the recursive `strong_connect` subprocedure
-	/// in Tarjan's SCC algorithm:
-	/// visits all vertices that are reachable from `start`.
+	/// "Iterative" implementation of the recursive `strong_connect` subprocedure in Tarjan's SCC
+	/// algorithm: visits all vertices that are reachable from `start`.
 	///
-	/// The recursion call-stack is implemented as a heap-allocated `Vec`/stack of frames;
-	/// unlike iterative versions of tail-recursive functions,
-	/// more bookkeeping is necessary to perform the "after-recursion" work.
+	/// The recursion call-stack is implemented as a heap-allocated `Vec`/stack of frames; unlike
+	/// iterative versions of tail-recursive functions, more bookkeeping is necessary to perform the
+	/// "after-recursion" work.
 	fn strong_connect_iterative<'a, T, F, I>(
 		&mut self,
 		vertices: &'a [T],
@@ -136,11 +132,9 @@ impl TarjanSccs {
 					if self.vertices[j].on_stack {
 						// As described in the original paper, it would be
 						// `min(self.vertices[i].low_link, self.vertices[j].encountered_at)`.
-						// However, it remains true that `low_link == encountered_at` iff
-						// the vertex is the root of its SCC,
-						// and the algorithm otherwise remains valid.
-						// See
-						// <https://en.wikipedia.org/wiki/Tarjan's_strongly_connected_components_algorithm>.
+						// However, it remains true that `low_link == encountered_at` iff the vertex
+						// is the root of its SCC, and the algorithm otherwise remains valid. See
+						// <https://enwp.org/Tarjan's_strongly_connected_components_algorithm>.
 						self.vertices[i].low_link =
 							self.vertices[i].low_link.min(self.vertices[j].low_link);
 					}

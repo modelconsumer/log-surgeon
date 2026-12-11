@@ -134,12 +134,10 @@ impl PartialPath {
 
 	/// Renders this path's edges as [`PathComponent`]s.
 	///
-	/// The path runs to an accepting state of the intersection,
-	/// which means it has consumed the whole shape as well as the whole search;
-	/// nothing is appended or assumed.
-	/// A capture is therefore always closed by an explicit closing tag,
-	/// and its contents are exactly what the rule produced
-	/// -- possibly nothing, when the search pins it to the empty string.
+	/// The path runs to an accepting state of the intersection, which means it has consumed the
+	/// whole shape as well as the whole search; nothing is appended or assumed. A capture is
+	/// therefore always closed by an explicit closing tag, and its contents are exactly what the
+	/// rule produced -- possibly nothing, when the search pins it to the empty string.
 	fn finish(self, rule_idx: RuleIdx) -> Path {
 		let mut components: Vec<PathComponent> = Vec::new();
 		let mut maybe_active_capture: Option<ResolvedCapture> = None;
@@ -155,12 +153,11 @@ impl PartialPath {
 						// Closing capture.
 						assert!(!is_open);
 						assert_eq!(capture, &active_capture);
-						// `symbols` may be empty: a rule such as `(?<leaf>[a-z]*)` can match nothing,
-						// and an end-anchored query pins it to exactly that.
-						// The empty capture is the precise answer
-						// -- it says the rule produced no text --
-						// so it is reported as-is rather than widened to `*`,
-						// which would claim the opposite.
+						// `symbols` may be empty: a rule such as `(?<leaf>[a-z]*)` can match
+						// nothing, and an end-anchored query pins it to exactly that. The empty
+						// capture is the precise answer -- it says the rule produced no text -- so
+						// it is reported as-is rather than widened to `*`, which would claim the
+						// opposite.
 
 						components.push(PathComponent::Capture {
 							capture: active_capture,
@@ -188,10 +185,9 @@ impl PartialPath {
 				},
 			}
 		}
-		// Every capture opened on this path was closed: the path reaches an accepting state,
-		// so the automaton walked past each closing tag.
-		// A capture left open would mean the path stopped mid-rule,
-		// which no longer happens now that the intersection always runs to the end.
+		// Every capture opened on this path was closed: the path reaches an accepting state, so the
+		// automaton walked past each closing tag. A capture left open would mean the path stopped
+		// mid-rule, which no longer happens now that the intersection always runs to the end.
 		assert!(
 			maybe_active_capture.is_none(),
 			"path ended inside a capture: {maybe_active_capture:?}"
@@ -454,22 +450,23 @@ impl Tnfa {
 				} => {
 					assert!(tarjan.vertices[target.0].scc > tarjan.vertices[entry.idx.0].scc);
 
-					let maybe_capture: Option<ResolvedCapture> = if *positive {
-						spec.resolve_capture(CaptureRef {
-							rule_idx: tag.rule_idx,
-							capture_id: tag.capture_id,
-						})
-						.filter(|(info, _)| info.is_leaf())
-						.map(|(_, fully_qualified_name)| ResolvedCapture {
-							capture: CaptureRef {
+					let maybe_capture: Option<ResolvedCapture> =
+						if *positive {
+							spec.resolve_capture(CaptureRef {
 								rule_idx: tag.rule_idx,
 								capture_id: tag.capture_id,
-							},
-							fully_qualified_name,
-						})
-					} else {
-						None
-					};
+							})
+							.filter(|(info, _)| info.is_leaf())
+							.map(|(_, fully_qualified_name)| ResolvedCapture {
+								capture: CaptureRef {
+									rule_idx: tag.rule_idx,
+									capture_id: tag.capture_id,
+								},
+								fully_qualified_name,
+							})
+						} else {
+							None
+						};
 
 					if let Some(capture) = maybe_capture {
 						let edge: PathEdge = PathEdge::Capture {
@@ -512,16 +509,13 @@ impl Tnfa {
 
 			match &state.transitions {
 				Transitions::Interval(transitions) => {
-					// For search, the 2nd NFA (and consequently the intersection)
-					// only ever has 1 interval for symbol transitions;
-					// either a literal character or a wildcard.
+					// For search, the 2nd NFA (and consequently the intersection) only ever has 1
+					// interval for symbol transitions; either a literal character or a wildcard.
 					assert_eq!(transitions.len(), 1);
 
-					// Because `transitions.len() == 1`,
-					// this for-loop is unnecessary/could be simplified,
-					// but it's written out regardless since the core idea
-					// doesn't need to rely on the fact above
-					// (and it mirrors the other cases below).
+					// Because `transitions.len() == 1`, this for-loop is unnecessary/could be
+					// simplified, but it's written out regardless since the core idea doesn't need
+					// to rely on the fact above (and it mirrors the other cases below).
 					for ((interval, &target), (mut path, mut seen)) in transitions
 						.iter()
 						.zip(std::iter::repeat_n((path, seen), transitions.len()))

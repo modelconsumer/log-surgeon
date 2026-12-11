@@ -19,8 +19,8 @@ fn test_spec() -> ParsingSpec {
 	])
 }
 
-/// The split points at which the rule can supply a leading part of the run:
-/// `k` such that the rule can *end* with `run[..k]`, with the end pinned.
+/// The split points at which the rule can supply a leading part of the run: `k` such that the rule
+/// can *end* with `run[..k]`, with the end pinned.
 fn suffix_splits(cache: &RunFitCache, spec: &ParsingSpec, name: &str, run: &str) -> Vec<usize> {
 	let characters: Vec<char> = run.chars().collect::<Vec<_>>();
 	Vec::from_iter((0..=characters.len()).filter(|&k| {
@@ -37,8 +37,8 @@ fn suffix_splits(cache: &RunFitCache, spec: &ParsingSpec, name: &str, run: &str)
 	}))
 }
 
-/// The split points at which the rule can supply a trailing part of the run:
-/// `k` such that the rule can *begin* with `run[k..]`, with the start pinned.
+/// The split points at which the rule can supply a trailing part of the run: `k` such that the rule
+/// can *begin* with `run[k..]`, with the start pinned.
 fn prefix_splits(cache: &RunFitCache, spec: &ParsingSpec, name: &str, run: &str) -> Vec<usize> {
 	let characters: Vec<char> = run.chars().collect::<Vec<_>>();
 	Vec::from_iter((0..=characters.len()).filter(|&k| {
@@ -79,9 +79,8 @@ fn empty_contributions_are_always_available() {
 	let spec: ParsingSpec = test_spec();
 	let cache: RunFitCache = RunFitCache::new();
 
-	// Supplying *none* of the run is always possible --
-	// it wraps to the query `*`, which matches any rule --
-	// and is how a rule irrelevant to the run is represented.
+	// Supplying *none* of the run is always possible -- it wraps to the query `*`, which matches
+	// any rule -- and is how a rule irrelevant to the run is represented.
 	for pinned in [
 		Pinned {
 			start: false,
@@ -108,8 +107,8 @@ fn straddle_splits_for_a_partially_matching_run() {
 	let spec: ParsingSpec = test_spec();
 	let cache: RunFitCache = RunFitCache::new();
 
-	// Run `12x`: the digits rule can end with `1` or `12`, but not `12x`,
-	// and cannot contain it whole either.
+	// Run `12x`: the digits rule can end with `1` or `12`, but not `12x`, and cannot contain it
+	// whole either.
 	assert_eq!(vec![0, 1, 2], suffix_splits(&cache, &spec, "digits", "12x"));
 	assert!(
 		!cache.matches_piece(
@@ -133,8 +132,8 @@ fn straddle_is_bounded_by_the_rules_language() {
 	let spec: ParsingSpec = test_spec();
 	let cache: RunFitCache = RunFitCache::new();
 
-	// `level` is a fixed alternation, so only genuine suffixes of a branch qualify:
-	// the rule can *end* with a piece of `INFOx` only for the empty piece and `INFO`.
+	// `level` is a fixed alternation, so only genuine suffixes of a branch qualify: the rule can
+	// *end* with a piece of `INFOx` only for the empty piece and `INFO`.
 	assert_eq!(vec![0, 4], suffix_splits(&cache, &spec, "level", "INFOx"));
 }
 
@@ -276,8 +275,8 @@ fn slack_is_what_the_rule_can_emit_beside_the_value() {
 	assert!(!cache.has_slack(&spec, "hex", &literal("0xff"), Side::Before));
 	assert!(cache.has_slack(&spec, "hex", &literal("0xff"), Side::After));
 
-	// The case a glob query cannot decide: `a*` is satisfiable (by `a`),
-	// yet `ba` is a match with text before `a`, so the leading `*` of `*a` is used.
+	// The case a glob query cannot decide: `a*` is satisfiable (by `a`), yet `ba` is a match with
+	// text before `a`, so the leading `*` of `*a` is used.
 	assert!(cache.has_slack(&spec, "alt", &literal("a"), Side::Before));
 	assert!(!cache.has_slack(&spec, "alt", &literal("a"), Side::After));
 

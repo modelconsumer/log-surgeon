@@ -14,15 +14,14 @@ use crate::utils::utf8::Utf8Chars;
 
 #[derive(Debug, Clone)]
 pub struct Lexer {
-	/// Strictly speaking, this field is unnecessary;
-	/// `Parser` already has the spec and could pass it every time to `Lexer::next_token`.
-	/// However, it's cheap and cleaner to clone it here for encapsulation.
+	/// Strictly speaking, this field is unnecessary; `Parser` already has the spec and could pass
+	/// it every time to `Lexer::next_token`. However, it's cheap and cleaner to clone it here for
+	/// encapsulation.
 	spec: Arc<ParsingSpec>,
 	/// Reused working space for the leftmost-longest search.
 	scratch: LeftmostScratch,
-	/// A match found ahead of the current position by a search
-	/// whose result has not been returned yet;
-	/// the gap before it is served as static text (and newlines) first.
+	/// A match found ahead of the current position by a search whose result has not been returned
+	/// yet; the gap before it is served as static text (and newlines) first.
 	pending: Option<LeftmostMatch>,
 }
 
@@ -54,10 +53,9 @@ impl Lexer {
 		self.pending = None;
 	}
 
-	/// Un-read the [`Token::Variable`] just returned for `[start..end]`:
-	/// the caller rewinds its position to `start`,
-	/// and the next call to [`Lexer::next_token`] from `start` returns the same token
-	/// without searching again.
+	/// Un-read the [`Token::Variable`] just returned for `[start..end]`: the caller rewinds its
+	/// position to `start`, and the next call to [`Lexer::next_token`] from `start` returns the
+	/// same token without searching again.
 	pub fn unread(
 		&mut self,
 		rule_idx: RuleIdx,
@@ -74,12 +72,11 @@ impl Lexer {
 		});
 	}
 
-	/// Return the next [`Token`] from `input` starting from `*pos`,
-	/// and update `*pos` to index the next character after the returned token.
+	/// Return the next [`Token`] from `input` starting from `*pos`, and update `*pos` to index the
+	/// next character after the returned token.
 	///
-	/// `dfa_execution` is cached memory/working space for the underlying DFA execution,
-	/// and also contains the captured text for sub-rules.
-	/// It should be created via [`TdfaExecution::new`].
+	/// `dfa_execution` is cached memory/working space for the underlying DFA execution, and also
+	/// contains the captured text for sub-rules. It should be created via [`TdfaExecution::new`].
 	pub fn next_token<'spec, 'input>(
 		&'spec mut self,
 		input: &'input [u8],
@@ -101,8 +98,8 @@ impl Lexer {
 			return Token::EndOfInput;
 		}
 
-		// A newline is emitted before considering the following text,
-		// so no search ever starts *at* a newline.
+		// A newline is emitted before considering the following text, so no search ever starts *at*
+		// a newline.
 		if input[start] == b'\n' {
 			*pos += 1;
 			return Token::Newline;
@@ -122,22 +119,19 @@ impl Lexer {
 		}
 	}
 
-	/// Leftmost-longest search for the next match at or after `pos`
-	/// (see `docs/leftmost-longest-lexing.md`, design B): one fused scan.
+	/// Leftmost-longest search for the next match at or after `pos` (see
+	/// `docs/leftmost-longest-lexing.md`, design B): one fused scan.
 	///
-	/// [`ParsingSpec::scan`] finds delimiters and (when
-	/// [`ParsingSpec::unanchored_scan`] is `Some`) first bytes of unanchored rules.
-	/// Start-anchored rules are attempted at boundaries only
+	/// [`ParsingSpec::scan`] finds delimiters and (when [`ParsingSpec::unanchored_scan`] is `Some`)
+	/// first bytes of unanchored rules. Start-anchored rules are attempted at boundaries only
 	/// (`pos` when `char_before` is a delimiter, else the position after each delimiter);
-	/// candidates are probed in ascending order with single-threaded `execute`,
-	/// which resolves longest match and priority per position.
-	/// With unanchored rules whose first-byte set is dense or inexact,
-	/// everything falls back to `execute_leftmost` over the combined DFA.
+	/// candidates are probed in ascending order with single-threaded `execute`, which resolves
+	/// longest match and priority per position. With unanchored rules whose first-byte set is dense
+	/// or inexact, everything falls back to `execute_leftmost` over the combined DFA.
 	///
-	/// As in [`crate::dfa::FlattenedDfa::execute_leftmost`],
-	/// no match may start past the position just after the first `'\n'` at or after `pos`;
-	/// no match may start at end of input.
-	/// A match may still *span* newlines (the searches do not cut it off).
+	/// As in [`crate::dfa::FlattenedDfa::execute_leftmost`], no match may start past the position
+	/// just after the first `'\n'` at or after `pos`; no match may start at end of input. A match
+	/// may still *span* newlines (the searches do not cut it off).
 	fn search(&mut self, input: &[u8], pos: usize, char_before: u32) -> Option<LeftmostMatch> {
 		let spec: &ParsingSpec = &self.spec;
 		if spec.unanchored_scan.is_none() && spec.has_unanchored_rules {
@@ -169,16 +163,15 @@ impl Lexer {
 		let mut last_probed: usize = pos; // boundary probes must not repeat a position
 		let mut i: usize = pos;
 		loop {
-			// WARNING: every hit must be the start of a scalar,
-			// which relies on `scan` never matching a UTF-8 continuation byte, even falsely
-			// (see `ParsingSpec::scan`): a hit is decoded with `decode_scalar` and probed,
-			// and `i = hit + 1` below resumes *inside* a multi-byte scalar,
-			// relying on the scan to skip its continuation bytes.
+			// WARNING: every hit must be the start of a scalar, which relies on `scan` never
+			// matching a UTF-8 continuation byte, even falsely (see `ParsingSpec::scan`): a hit is
+			// decoded with `decode_scalar` and probed, and `i = hit + 1` below resumes *inside* a
+			// multi-byte scalar, relying on the scan to skip its continuation bytes.
 			let hit: usize = spec.scan.find_in(&input[i..]).map(|rel| i + rel)?;
 			let byte: u8 = input[hit];
 
-			// Delimiter? Then the position after it is a boundary and is probed;
-			// a newline also ends the search window (nothing may start past it).
+			// Delimiter? Then the position after it is a boundary and is probed; a newline also
+			// ends the search window (nothing may start past it).
 			let maybe_delimiter_len: Option<usize> = if byte < 0x80 {
 				spec.is_ascii_delimiter[usize::from(byte)].then_some(1)
 			} else {
@@ -189,8 +182,8 @@ impl Lexer {
 
 			match maybe_delimiter_len {
 				Some(len) => {
-					// A delimiter byte may also start an unanchored rule (e.g. `@...`);
-					// probe the delimiter position first (it starts earlier).
+					// A delimiter byte may also start an unanchored rule (e.g. `@...`); probe the
+					// delimiter position first (it starts earlier).
 					if spec
 						.unanchored_scan
 						.as_ref()
@@ -205,8 +198,8 @@ impl Lexer {
 					let boundary: usize = hit + len;
 					if boundary < input.len() && boundary != last_probed {
 						last_probed = boundary;
-						// The position after the delimiter is a boundary
-						// (the delimiter is the lookbehind).
+						// The position after the delimiter is a boundary (the delimiter is the
+						// lookbehind).
 						let before: u32 = if len == 1 {
 							u32::from(byte)
 						} else {
@@ -220,13 +213,12 @@ impl Lexer {
 						return None;
 					}
 				},
-				// A non-delimiter hit is a first byte of an unanchored rule, or a false positive:
-				// a non-delimiter sharing the lead byte of a non-ASCII delimiter,
-				// or a byte matched only because `scan` is not exact (see `ParsingSpec::scan`).
-				// `unanchored_scan` is exact, so it tells them apart;
-				// skipping a false positive cannot lose a match, since a match starting here
-				// would need a delimiter before it (probed as that delimiter's boundary)
-				// or a first byte in `unanchored_scan`.
+				// A non-delimiter hit is a first byte of an unanchored rule, or a false positive: a
+				// non-delimiter sharing the lead byte of a non-ASCII delimiter, or a byte matched
+				// only because `scan` is not exact (see `ParsingSpec::scan`). `unanchored_scan` is
+				// exact, so it tells them apart; skipping a false positive cannot lose a match,
+				// since a match starting here would need a delimiter before it (probed as that
+				// delimiter's boundary) or a first byte in `unanchored_scan`.
 				None => {
 					if !spec
 						.unanchored_scan
@@ -247,12 +239,12 @@ impl Lexer {
 		}
 	}
 
-	/// Emit [`Token::StaticText`] from `*pos` to `end`,
-	/// splitting off (and returning) a [`Token::Newline`] first whenever the gap contains one.
+	/// Emit [`Token::StaticText`] from `*pos` to `end`, splitting off (and returning) a
+	/// [`Token::Newline`] first whenever the gap contains one.
 	///
-	/// `*pos` must index the start of a character strictly before `end`.
-	/// The split engine's byte scan may skip the gap without decoding it,
-	/// so validate the gap here before exposing it as [`str`].
+	/// `*pos` must index the start of a character strictly before `end`. The split engine's byte
+	/// scan may skip the gap without decoding it, so validate the gap here before exposing it as
+	/// [`str`].
 	///
 	/// On return, `*pos` indexes the first character after the returned token.
 	///
@@ -280,8 +272,8 @@ impl Lexer {
 		Token::StaticText(text)
 	}
 
-	/// Emit the [`Token::Variable`] for a found match,
-	/// extracting sub-rule captures into `dfa_execution` when the rule has any.
+	/// Emit the [`Token::Variable`] for a found match, extracting sub-rule captures into
+	/// `dfa_execution` when the rule has any.
 	///
 	/// On return, `*pos` indexes the first character after the match.
 	fn variable_token<'spec, 'input>(
@@ -299,9 +291,9 @@ impl Lexer {
 		dfa_execution.clear();
 
 		let has_captures: bool = rule.has_captures();
-		// SAFETY: `m.start` and `m.end` index character boundaries
-		// (start position and last consumed lookahead, both from the search's decoding),
-		// over input bytes that search already validated.
+		// SAFETY: `m.start` and `m.end` index character boundaries (start position and last
+		// consumed lookahead, both from the search's decoding), over input bytes that search
+		// already validated.
 		let lexeme: &'input str = unsafe { std::str::from_utf8_unchecked(&input[m.start..m.end]) };
 		if has_captures {
 			let matched: bool = rule.dfa.execute_with_captures(lexeme, dfa_execution, rule);

@@ -44,20 +44,19 @@ pub struct Tdfa {
 	/// Kernels indexed by the sorted set of NFA states they contain.
 	///
 	/// A kernel can only match another up to register renaming if the two contain the same NFA
-	/// states, so [`Tdfa::lookup_or_add_state`] only needs to run the (linear per kernel)
-	/// register bijection check against the candidates in the matching bucket.
+	/// states, so [`Tdfa::lookup_or_add_state`] only needs to run the (linear per kernel) register
+	/// bijection check against the candidates in the matching bucket.
 	kernels_by_states: FxHashMap<Vec<NfaIdx>, Vec<usize>>,
 	pub tags: Vec<CaptureTag>,
-	/// During construction, this is the "current" count;
-	/// after construction, this is the "total required".
-	/// The first `tags.len()` are initial registers for the corresponding tags.
-	/// The second `tags.len()` (i.e. `tags.len()..(2 * tags.len())`)
-	/// are the corresponding final registers.
+	/// During construction, this is the "current" count; after construction, this is the "total
+	/// required". The first `tags.len()` are initial registers for the corresponding tags. The
+	/// second `tags.len()` (i.e. `tags.len()..(2 * tags.len())`) are the corresponding final
+	/// registers.
 	pub number_of_registers: usize,
 }
 
-/// Captures are unbounded; e.g. with the regex `(?<digit>[0-9]+)*`,
-/// so this struct caches memory for [`Tdfa::execute_with_captures`].
+/// Captures are unbounded; e.g. with the regex `(?<digit>[0-9]+)*`, so this struct caches memory
+/// for [`Tdfa::execute_with_captures`].
 #[derive(Debug, Clone)]
 pub struct TdfaExecution {
 	pub captures: Vec<MatchedCapture>,
@@ -92,40 +91,38 @@ pub struct MatchedCapture {
 struct DfaState {
 	kernel: Kernel,
 	transitions: IntervalTree<u32, Transition>,
-	/// If this is a final state (the kernel contains an accepting NFA state),
-	/// the rule that this state has matched for.
+	/// If this is a final state (the kernel contains an accepting NFA state), the rule that this
+	/// state has matched for.
 	accepting_rule: Option<(RuleIdx, Option<EncodingIdx>)>,
-	/// Register operations upon finalizing a match (if applicable);
-	/// copy to the final registers.
+	/// Register operations upon finalizing a match (if applicable); copy to the final registers.
 	final_operations: Vec<RegisterOperation>,
 	/// Cache/combined map from this state's configurations of "register -> which tag it holds".
 	/// Present for debugging.
 	tag_for_register: BTreeMap<usize, CaptureTag>,
-	/// We cache the outgoing transitions for the first so many "common" characters;
-	/// ASCII is most common and happens to be the first 0x80 unicode code points.
-	/// However, the cache size can be changed here without touching the rest of the code.
-	/// Of course, in practice, the cache is presumed to be much much smaller
-	/// than the full range of unicode code points;
-	/// but technically the code should work for any value here
-	/// (comments in the relevant parts of the implementation explain why).
+	/// We cache the outgoing transitions for the first so many "common" characters; ASCII is most
+	/// common and happens to be the first 0x80 unicode code points. However, the cache size can be
+	/// changed here without touching the rest of the code. Of course, in practice, the cache is
+	/// presumed to be much much smaller than the full range of unicode code points; but technically
+	/// the code should work for any value here (comments in the relevant parts of the
+	/// implementation explain why).
 	ascii_cache: [Transition; 0x80],
 }
 
-/// In untagged DFA, the kernel of a DFA state is simply the set of corresponding NFA states;
-/// all other information, including state transitions, are derived from the kernel.
-/// In tagged TDFA, the kernel of a TDFA state is a set of corresponding [`Configuration`]s.
+/// In untagged DFA, the kernel of a DFA state is simply the set of corresponding NFA states; all
+/// other information, including state transitions, are derived from the kernel. In tagged TDFA, the
+/// kernel of a TDFA state is a set of corresponding [`Configuration`]s.
 ///
 /// Conceptually, a kernel may more accurately be represented using
-/// `BTreeMap<NfaIdx, Configuration>`;
-/// an NFA state should not show up more than once in a kernel, since:
+/// `BTreeMap<NfaIdx, Configuration>`; an NFA state should not show up more than once in a kernel,
+/// since:
 ///
 /// 1. by construction, distinct NFA states have distinct "next states" on non-epsilon transitions,
-///    so [`Kernel::step_on_intervals`] always "lands on" a list of distinct NFA states, and
-/// 2. the [`Tdfa::epsilon_closure`] procedure (using a depth-first search)
-///    only saves the first path of NFA states reachable through epsilon transitions.
+///     so [`Kernel::step_on_intervals`] always "lands on" a list of distinct NFA states, and
+/// 2. the [`Tdfa::epsilon_closure`] procedure (using a depth-first search) only saves the first
+///     path of NFA states reachable through epsilon transitions.
 ///
-/// However, both of the aforementioned procedures operate more naturally on a list
-/// of `Configuration`s, and `Vec<Configuration>` naturally has better memory locality.
+/// However, both of the aforementioned procedures operate more naturally on a list of
+/// `Configuration`s, and `Vec<Configuration>` naturally has better memory locality.
 #[derive(Debug, Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]
 struct Kernel(Vec<Configuration>);
 
@@ -133,8 +130,7 @@ struct Kernel(Vec<Configuration>);
 #[derive(Debug, Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]
 struct Configuration {
 	nfa_state: NfaIdx,
-	/// A mapping "tag (by ID/index) -> register";
-	/// answers "which register holds this tag?".
+	/// A mapping "tag (by ID/index) -> register"; answers "which register holds this tag?".
 	register_for_tag: Vec<usize>,
 	/// Sequence of tags accumulated to reach this state during [`Tdfa::epsilon_closure`]
 	/// (corresponding to the execution of positive/negative tags during NFA simulation).
@@ -143,8 +139,8 @@ struct Configuration {
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 struct Transition {
-	/// `usize::MAX` is used as an "invalid/empty" marker value.
-	/// See [`NfaIdx`] for a note on why this is "safe".
+	/// `usize::MAX` is used as an "invalid/empty" marker value. See [`NfaIdx`] for a note on why
+	/// this is "safe".
 	target: usize,
 	operations: Vec<RegisterOperation>,
 }
@@ -159,17 +155,15 @@ struct RegisterOperation {
 
 /// "Right hand side" of a register operation:
 ///
-/// - "**set**" register to `Current` or `Nil`.
-///   Used for single value tags;
-///   not relevant since we treat every tag/capture as (possibly) multi-valued.
+/// - "**set**" register to `Current` or `Nil`. Used for single value tags; not relevant since we
+///     treat every tag/capture as (possibly) multi-valued.
 /// - "**copy**" from [`RegisterOperation::source`].
-/// - copy from [`RegisterOperation::source`] and "**append**" `history`.
-///   Used for multi-value tags.
+/// - copy from [`RegisterOperation::source`] and "**append**" `history`. Used for multi-value tags.
 #[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
 enum RegisterAction {
 	CopyFrom,
-	/// Indices in the full tag path, not just this tag's history. These preserve the
-	/// relative order of events for different tags at the same lexeme position.
+	/// Indices in the full tag path, not just this tag's history. These preserve the relative order
+	/// of events for different tags at the same lexeme position.
 	Append(Arc<[usize]>),
 }
 
@@ -207,9 +201,8 @@ impl Tdfa {
 		number_of_registers: 0,
 	};
 
-	/// Similar to [`Tdfa::execute_without_captures`],
-	/// but without anchor transitions/lookaround characters.
-	/// Only relevant for testing.
+	/// Similar to [`Tdfa::execute_without_captures`], but without anchor transitions/lookaround
+	/// characters. Only relevant for testing.
 	#[cfg(test)]
 	pub fn execute(&self, input: &str) -> bool {
 		let mut current_state: usize = 0;
@@ -223,22 +216,21 @@ impl Tdfa {
 		true
 	}
 
-	/// Used for determining which rule matched.
-	/// Assumes the DFA was constructed **with** anchor transitions.
+	/// Used for determining which rule matched. Assumes the DFA was constructed **with** anchor
+	/// transitions.
 	///
 	/// [`TdfaExecution::captures`] is sorted:
 	/// 1. left to right w.r.t. the input,
-	/// 2. top-down w.r.t the regex
-	///    (i.e. left to right w.r.t. the regex pattern; parent before children).
+	/// 2. top-down w.r.t the regex (i.e. left to right w.r.t. the regex pattern; parent before
+	///     children).
 	///
 	/// See [`LogEvent::all_matches`] for more details.
 	///
-	/// `last_was_delimited` should be the "previous" character in the input,
-	/// or newline (`'\n'`) if at the very start of input.
+	/// `last_was_delimited` should be the "previous" character in the input, or newline (`'\n'`) if
+	/// at the very start of input.
 	///
-	/// Newline is "always" an anchor character,
-	/// since newlines are already (and necessarily) used to terminate/separate log events;
-	/// an anchored rule should match the same in a log event,
+	/// Newline is "always" an anchor character, since newlines are already (and necessarily) used
+	/// to terminate/separate log events; an anchored rule should match the same in a log event,
 	/// regardless of the log event's position in the entire log.
 	pub fn execute_without_captures<'input>(
 		&self,
@@ -279,12 +271,11 @@ impl Tdfa {
 		})
 	}
 
-	/// Assumes the DFA was constructed **without** anchor transitions.
-	/// Captures are stored in `execution_data`, sorted:
+	/// Assumes the DFA was constructed **without** anchor transitions. Captures are stored in
+	/// `execution_data`, sorted:
 	///
 	/// 1. left-to-right (lexicographically with respect to the input),
-	/// 2. top-down; parent captures first
-	///    (lexicographically with respect to the regex pattern).
+	/// 2. top-down; parent captures first (lexicographically with respect to the regex pattern).
 	///
 	/// See [`LogEvent::all_matches`] for more details.
 	pub fn execute_with_captures(
@@ -296,8 +287,7 @@ impl Tdfa {
 		let rule_idx: RuleIdx = rule.idx;
 		let mut current_state: usize = 0;
 
-		// Err on the side of safety and clear the data here;
-		// we could require the caller do this,
+		// Err on the side of safety and clear the data here; we could require the caller do this,
 		// but it's not statically verifiable so we'd just end up panicking at runtime anyways.
 		execution_data.clear();
 
@@ -335,9 +325,9 @@ impl Tdfa {
 			&self.states[current_state].tag_for_register,
 		);
 
-		// Registers hold histories per tag, not per occurrence. At a repetition boundary
-		// both parents can contain an empty child; only the winning path's tag order
-		// tells us which parent was open. Register execution order is not path order.
+		// Registers hold histories per tag, not per occurrence. At a repetition boundary both
+		// parents can contain an empty child; only the winning path's tag order tells us which
+		// parent was open. Register execution order is not path order.
 		let events = &mut execution_data.events;
 		for tag_idx in 0..self.tags.len() {
 			let mut head = registers[self.tags.len() + tag_idx];
@@ -426,8 +416,8 @@ impl Tdfa {
 }
 
 impl Tdfa {
-	/// Construct the TDFA for the combination (alternation) of multiple rules,
-	/// i.e. from a parsing specification.
+	/// Construct the TDFA for the combination (alternation) of multiple rules, i.e. from a parsing
+	/// specification.
 	///
 	/// Capturing is not enabled.
 	#[tracing::instrument(skip_all, level = "trace")]
@@ -490,9 +480,9 @@ impl Tdfa {
 		// `dfa.states.len()` is not constant.
 		let mut i: usize = 0;
 		while i < dfa.states.len() {
-			// Since we may append to `dfa.states`, it may resize,
-			// and a reference to `dfa.states[i]` here would become invalid
-			// (borrow checker will complain without the `.clone()`.
+			// Since we may append to `dfa.states`, it may resize, and a reference to
+			// `dfa.states[i]` here would become invalid (borrow checker will complain without the
+			// `.clone()`.
 			let kernel: Kernel = dfa.states[i].kernel.clone();
 
 			let mut register_action_tag: BTreeMap<(CaptureTag, usize, RegisterAction), usize> =
@@ -532,9 +522,8 @@ impl Tdfa {
 
 	/// Algorithm 3 in the [paper][tdfa].
 	///
-	/// Returns the index of the DFA state for the given kernel
-	/// (the set of NFA configurations landed on after a transition),
-	/// reusing an existing state when possible.
+	/// Returns the index of the DFA state for the given kernel (the set of NFA configurations
+	/// landed on after a transition), reusing an existing state when possible.
 	///
 	/// Kernels may be equal up to register (re)naming.
 	fn lookup_or_add_state(
@@ -571,8 +560,8 @@ impl Tdfa {
 			}
 		}
 
-		// No existing state matches; create a new one.
-		// The first accepting configuration has priority.
+		// No existing state matches; create a new one. The first accepting configuration has
+		// priority.
 		let mut accepting_rule: Option<(RuleIdx, Option<EncodingIdx>)> = None;
 		let mut final_operations: Vec<RegisterOperation> = Vec::new();
 		let mut tag_for_register: BTreeMap<usize, CaptureTag> = BTreeMap::new();
@@ -611,17 +600,16 @@ impl Tdfa {
 
 	/// Algorithm 3 in the [paper][tdfa].
 	///
-	/// Rewrites `ops` (whose destinations are registers of the new kernel)
-	/// to target the corresponding registers of the existing kernel, per `bijection`,
-	/// and appends the copy operations needed to reconcile the remaining registers.
+	/// Rewrites `ops` (whose destinations are registers of the new kernel) to target the
+	/// corresponding registers of the existing kernel, per `bijection`, and appends the copy
+	/// operations needed to reconcile the remaining registers.
 	///
 	/// Returns `None` if reconciling would require breaking a nontrivial cycle of copies.
 	fn map_operations_through_bijection(
 		mut ops: Vec<RegisterOperation>,
 		mut bijection: BTreeMap<usize, usize>,
 	) -> Option<Vec<RegisterOperation>> {
-		// Destinations already written by `ops` need no copy;
-		// remove them from the bijection.
+		// Destinations already written by `ops` need no copy; remove them from the bijection.
 		for o in ops.iter_mut() {
 			o.destination = bijection.remove(&o.destination).unwrap();
 		}
@@ -740,8 +728,8 @@ impl Tdfa {
 							},
 						));
 					} else {
-						// If `!WITH_TAGS`, this path is identical to the branch
-						// for `Transitions::Spontaneous`.
+						// If `!WITH_TAGS`, this path is identical to the branch for
+						// `Transitions::Spontaneous`.
 					}
 
 					nfa_states_on_stack.insert(new_config.nfa_state);
@@ -847,8 +835,8 @@ impl Tdfa {
 	///
 	/// This should not be used with a TDFA (DFA with tagged transitions).
 	///
-	/// The result has no kernels (and no kernel lookup table),
-	/// so it cannot be extended by further determinization.
+	/// The result has no kernels (and no kernel lookup table), so it cannot be extended by further
+	/// determinization.
 	#[tracing::instrument(skip_all, level = "trace")]
 	pub fn canonicalize(&self) -> Tdfa {
 		let partitions: Vec<Vec<usize>> = self.partition_states();
@@ -892,9 +880,9 @@ impl Tdfa {
 			}
 			let representative: &DfaState = &self.states[*x.first().unwrap()];
 			new_states.push(DfaState {
-				// Kernels only serve determinization (state lookup);
-				// merging and re-indexing them here was the peak memory of an uncached
-				// spec build (several copies of every configuration), for no later use.
+				// Kernels only serve determinization (state lookup); merging and re-indexing them
+				// here was the peak memory of an uncached spec build (several copies of every
+				// configuration), for no later use.
 				kernel: Kernel(Vec::new()),
 				transitions: maybe_transitions.unwrap(),
 				accepting_rule: representative.accepting_rule,
@@ -937,8 +925,7 @@ impl Tdfa {
 						all_classes.partition_point(|class| class.end() < interval.end());
 					assert_eq!(all_classes[first].start(), interval.start());
 					assert_eq!(all_classes[last].end(), interval.end());
-					// There are at most `u32::MAX` intervals,
-					// so at most `u32::MAX` classes.
+					// There are at most `u32::MAX` intervals, so at most `u32::MAX` classes.
 					(transition.target, source, (first as u32, last as u32))
 				})
 			}),
@@ -1059,11 +1046,10 @@ impl Tdfa {
 impl DfaState {
 	fn initialize_ascii_cache(&mut self) {
 		for (i, cached_transition) in self.ascii_cache.iter_mut().enumerate() {
-			// It doesn't matter whether this is a (lossless) upcast (`usize::BITS <= u32::BITS`)
-			// or (lossy) downcast (`usize::BITS > u32::BITS`).
-			// A lossless cast is necessarily harmless,
-			// and a lossy downcast simply means the cache contains more slots than necessary,
-			// which won't be touched during simulation/lexing.
+			// It doesn't matter whether this is a (lossless) upcast (`usize::BITS <= u32::BITS`) or
+			// (lossy) downcast (`usize::BITS > u32::BITS`). A lossless cast is necessarily
+			// harmless, and a lossy downcast simply means the cache contains more slots than
+			// necessary, which won't be touched during simulation/lexing.
 			if let Some(transition) = self.transitions.lookup(i as u32) {
 				*cached_transition = transition.clone();
 			}
@@ -1093,8 +1079,7 @@ impl TdfaExecution {
 		self.events.clear();
 		self.open_captures.clear();
 		self.prefix_tree.clear();
-		// We only need to reset the initial registers;
-		// see also: `[Tdfa::final_operations]`.
+		// We only need to reset the initial registers; see also: `[Tdfa::final_operations]`.
 		self.registers[0..self.num_tags].fill(None);
 		// self.registers[..].fill(None);
 	}
@@ -1160,14 +1145,14 @@ impl Kernel {
 			return None;
 		}
 
-		// `m1`: register in `lhs` -> register in `rhs`.
-		// `m2`: register in `rhs` -> register in `lhs`.
+		// `m1`: register in `lhs` -> register in `rhs`. `m2`: register in `rhs` -> register in
+		// `lhs`.
 		let mut m1: BTreeMap<usize, usize> = BTreeMap::new();
 		let mut m2: BTreeMap<usize, usize> = BTreeMap::new();
 
 		for (x, y) in std::iter::zip(lhs.iter(), rhs.iter()) {
-			// Configuration order carries alternative priority. Equal NFA-state sets in
-			// different orders are not interchangeable, even with a register bijection.
+			// Configuration order carries alternative priority. Equal NFA-state sets in different
+			// orders are not interchangeable, even with a register bijection.
 			if x.nfa_state != y.nfa_state || x.tag_path_in_closure != y.tag_path_in_closure {
 				return None;
 			}

@@ -78,17 +78,15 @@ class TestSimple(unittest.TestCase):
 
 		p.set_delimiters(" ")
 
-		# Earlier patterns have priority;
-		# if both the first and second rules match (with the same length),
-		# `"var1"` will be returned.
-		# If both the second and third rules match (with the same length),
-		# `"var2"` will be returned.
+		# Earlier patterns have priority; if both the first and second rules match (with the same
+		# length), `"var1"` will be returned. If both the second and third rules match (with the
+		# same length), `"var2"` will be returned.
 		p.add_rule("var1", r"[a-z]+")
 		p.add_rule("var2", r"[a-z0-9]+")
 		p.add_rule("var1", r"[0-9]+")
 
-		# Add them in reverse order, but hardcode the priority
-		# (so that the end result should be as above).
+		# Add them in reverse order, but hardcode the priority (so that the end result should be as
+		# above).
 		p.add_rule("var1", r":[0-9]+", priority=10)
 		p.add_rule("var2", r":[a-z0-9]+", priority=20)
 		p.add_rule("var1", r":[a-z]+", priority=30)
@@ -141,8 +139,8 @@ class TestSimple(unittest.TestCase):
 
 		p.compile()
 
-		# Each of these non-ASCII characters is 2, 3, and 4 UTF-8 bytes
-		# respectively, so byte offsets and code point offsets disagree.
+		# Each of these non-ASCII characters is 2, 3, and 4 UTF-8 bytes respectively, so byte
+		# offsets and code point offsets disagree.
 		text = "\u00e9 234 \u4e2d\U0001f600 789"
 
 		p.set_input_stream(text)

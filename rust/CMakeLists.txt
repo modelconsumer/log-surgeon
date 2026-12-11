@@ -65,8 +65,8 @@ find_package(Threads REQUIRED)
 
 add_subdirectory(cxx)
 
-# `log_surgeon` mirrors the target name of the C++ implementation,
-# so consumers can switch to the Rust implementation without changing their link line.
+# `log_surgeon` mirrors the target name of the C++ implementation, so consumers can switch to the
+# Rust implementation without changing their link line.
 add_library(log_surgeon INTERFACE)
 add_library(log_surgeon::log_surgeon ALIAS log_surgeon)
 target_link_libraries(

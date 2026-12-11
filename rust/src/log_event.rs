@@ -11,15 +11,14 @@ use crate::parsing_spec::RuleIdx;
 #[derive(Clone, Eq, PartialEq)]
 #[repr(C)]
 pub struct LogEvent<'parser> {
-	/// Strictly speaking, this field is redundant;
-	/// however, the spec is needed to get info about the rules,
-	/// and is included here for convenience.
+	/// Strictly speaking, this field is redundant; however, the spec is needed to get info about
+	/// the rules, and is included here for convenience.
 	///
-	/// In particular, since [`Parser::next_event`](crate::parser::Parser::next_event)
-	/// returns a `LogEvent` that `mut` (exclusively) borrows from the parser
-	/// (see [`Parser`](crate::parser::Parser) for more details),
-	/// the caller can't access the parser's spec and the event at the same time.
-	/// So, `Parser::next_event` passes a reference to the spec through the returned `LogEvent`.
+	/// In particular, since [`Parser::next_event`](crate::parser::Parser::next_event) returns a
+	/// `LogEvent` that `mut` (exclusively) borrows from the parser (see
+	/// [`Parser`](crate::parser::Parser) for more details), the caller can't access the parser's
+	/// spec and the event at the same time. So, `Parser::next_event` passes a reference to the spec
+	/// through the returned `LogEvent`.
 	pub spec: &'parser ParsingSpec,
 	pub message: CUtf8<'parser>,
 	/// Matches are sorted:
@@ -29,17 +28,15 @@ pub struct LogEvent<'parser> {
 	///
 	/// In particular, root rule matches always come before their sub-rule matches.
 	///
-	/// Example:
-	/// Given the pattern `(?<foo>a(?<bar>z?))+` and input `aaz`,
-	/// the matches are:
+	/// Example: Given the pattern `(?<foo>a(?<bar>z?))+` and input `aaz`, the matches are:
 	///
 	/// - `foo` with offsets `(0, 1)`,
-	///   - `bar` with offsets `(1, 1)`,
+	///     - `bar` with offsets `(1, 1)`,
 	/// - `foo` with offsets `(1, 2)`, and
-	///   - `bar` with offsets `(2, 3)`.
+	///     - `bar` with offsets `(2, 3)`.
 	///
-	/// Note that, just considering offsets,
-	/// the first `bar` is a subslice of both the first and second `foo`.
+	/// Note that, just considering offsets, the first `bar` is a subslice of both the first and
+	/// second `foo`.
 	pub all_matches: CArray<'parser, Match>,
 	pub root_indices: CArray<'parser, usize>,
 	pub leaf_indices: CArray<'parser, usize>,
@@ -50,13 +47,12 @@ pub struct LogEvent<'parser> {
 #[repr(C)]
 pub struct Match {
 	pub rule_idx: RuleIdx,
-	/// Capture ID, local to the containing rule/variable/regex pattern;
-	/// `None`/`0` for a root rule,
+	/// Capture ID, local to the containing rule/variable/regex pattern; `None`/`0` for a root rule,
 	/// See [`RuleInfo`](crate::parsing_spec::RuleInfo).
 	pub sub_rule_id: Option<NonZero<u16>>,
 
-	/// Index of the parent in the full list of matches (including variables/root rules).
-	/// For a variable, the parent index equals its own index.
+	/// Index of the parent in the full list of matches (including variables/root rules). For a
+	/// variable, the parent index equals its own index.
 	pub parent_index: usize,
 
 	/// Relative to the start of the log message.
@@ -64,8 +60,8 @@ pub struct Match {
 
 	pub is_leaf: bool,
 
-	/// This should be `Option<EncodingIdx>`,
-	/// but cbindgen doesn't translate it to `uint16_t` properly.
+	/// This should be `Option<EncodingIdx>`, but cbindgen doesn't translate it to `uint16_t`
+	/// properly.
 	///
 	/// See:
 	/// - https://github.com/mozilla/cbindgen/issues/690
@@ -73,14 +69,13 @@ pub struct Match {
 	/// - https://github.com/mozilla/cbindgen/pull/1029
 	pub encoding_idx: Option<NonZero<u16>>,
 
-	/// DANGEROUS fields exposed for FFI.
-	/// But it's not dangerous if you don't look at it (in Rust).
-	/// Safe Rust code should refer to the fields above and the corresponding [`LogEvent`]
-	/// as necessary.
+	/// DANGEROUS fields exposed for FFI. But it's not dangerous if you don't look at it (in Rust).
+	/// Safe Rust code should refer to the fields above and the corresponding [`LogEvent`] as
+	/// necessary.
 	///
 	/// Note: [`LogEvent`] can borrow from [`crate::parser::Parser`] since it's an "external" value,
-	/// but the [`Match`]es of a `LogEvent` live in a `Vec` inside `Parser`,
-	/// so they can't safely reference the `Parser` (be self-referential).
+	/// but the [`Match`]es of a `LogEvent` live in a `Vec` inside `Parser`, so they can't safely
+	/// reference the `Parser` (be self-referential).
 	pub ffi_pointers: MatchFfiPointers,
 }
 
@@ -192,9 +187,8 @@ impl Match {
 		self.sub_rule_id.is_none()
 	}
 
-	/// Debugging function to stringify a `Match`;
-	/// unsafe because the `Match` object may outlive the parser whose input
-	/// this object implicitly refers to.
+	/// Debugging function to stringify a `Match`; unsafe because the `Match` object may outlive the
+	/// parser whose input this object implicitly refers to.
 	pub unsafe fn show(&self) -> String {
 		format!(
 			"Match(rule: {}, id: {}, {:?})",

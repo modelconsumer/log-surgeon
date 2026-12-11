@@ -1,6 +1,5 @@
-//! [`Tnfa`] can only be executed by creating the [`Tdfa`],
-//! but these are the tests limited to "matches" behaviour.
-//! In other words, tags/captures are not executed.
+//! [`Tnfa`] can only be executed by creating the [`Tdfa`], but these are the tests limited to
+//! "matches" behaviour. In other words, tags/captures are not executed.
 
 use super::*;
 use crate::dfa::Tdfa;
@@ -62,8 +61,7 @@ fn character_classes() {
 	assert!(!matches(&negated, "ab3"));
 }
 
-/// Captures don't affect what an NFA matches;
-/// they only add tagged transitions.
+/// Captures don't affect what an NFA matches; they only add tagged transitions.
 #[test]
 fn captures_do_not_affect_matching() {
 	let with_captures: Tnfa = for_pattern("(?<a>ab)(?<b>cd)");
@@ -171,11 +169,10 @@ fn for_pattern(pattern: &str) -> Tnfa {
 
 /// Simulate `nfa` (via determinization) and check that `input` is matched in full.
 ///
-/// [`Tdfa::execute`] accepts any viable prefix, and [`Tdfa::execute_without_captures`]
-/// needs anchor transitions, which [`Tnfa::for_regex`] doesn't build.
-/// So instead we append a terminator
-/// that is only reachable from `nfa`'s accepting states;
-/// consuming it is then equivalent to `input` being matched in full.
+/// [`Tdfa::execute`] accepts any viable prefix, and [`Tdfa::execute_without_captures`] needs anchor
+/// transitions, which [`Tnfa::for_regex`] doesn't build. So instead we append a terminator that is
+/// only reachable from `nfa`'s accepting states; consuming it is then equivalent to `input` being
+/// matched in full.
 fn matches(nfa: &Tnfa, input: &str) -> bool {
 	const TERMINATOR: char = '\u{0}';
 	assert!(!input.contains(TERMINATOR));

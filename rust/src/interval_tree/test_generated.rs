@@ -479,8 +479,8 @@ impl<T> Policy<T> for PolicyOverwrite {
 	}
 }
 
-/// A trivial deterministic xorshift generator, so the randomized tests below
-/// reproduce exactly without pulling in a dependency.
+/// A trivial deterministic xorshift generator, so the randomized tests below reproduce exactly
+/// without pulling in a dependency.
 struct Rng(u64);
 
 impl Rng {
@@ -507,8 +507,8 @@ fn reference_insert(cells: &mut [Option<u64>], interval: Interval<u8>, value: u6
 	}
 }
 
-/// Compare `insert` against the per-position reference model over random inputs,
-/// biased towards the representable bounds so that `up`/`down` are exercised at the edges.
+/// Compare `insert` against the per-position reference model over random inputs, biased towards the
+/// representable bounds so that `up`/`down` are exercised at the edges.
 #[test]
 fn randomized_insert_matches_reference() {
 	let mut rng: Rng = Rng(0x243F_6A88_85A3_08D3);

@@ -1,17 +1,16 @@
 //! FFI is inherently unsafe in that the Rust compiler cannot verify the validity of foreign calls;
 //! however, it's counterproductive to code auditing to simply mark every FFI function as unsafe.
 //!
-//! We assume that calls to these functions are "as if" they came from other Rust code;
-//! i.e. the values are valid and lifetimes don't violate the rules of the Rust Abstract Machine.
-//! This includes custom types such as [`CCharArray`],
-//! for which in Rust source (outside its own module),
-//! it is (should be) impossible to materialize an invalid pointer/lifetime/slice value.
-//! Therefore, even though it's possible for a foreign caller to pass an invalid [`CCharArray`]
-//! to a function below, those functions would not be (are not) marked `unsafe`.
+//! We assume that calls to these functions are "as if" they came from other Rust code; i.e. the
+//! values are valid and lifetimes don't violate the rules of the Rust Abstract Machine. This
+//! includes custom types such as [`CCharArray`], for which in Rust source (outside its own module),
+//! it is (should be) impossible to materialize an invalid pointer/lifetime/slice value. Therefore,
+//! even though it's possible for a foreign caller to pass an invalid [`CCharArray`] to a function
+//! below, those functions would not be (are not) marked `unsafe`.
 //!
 // We deliberately pass shared handles such as `Box<Arc<ParsingSpec>>` across the FFI boundary:
-// `Box` is the opaque-handle convention here (see `log_surgeon.hpp`),
-// and the extra indirection is not a mistake.
+// `Box` is the opaque-handle convention here (see `log_surgeon.hpp`), and the extra indirection is
+// not a mistake.
 #![allow(clippy::redundant_allocation)]
 
 use std::sync::Arc;
@@ -120,8 +119,8 @@ mod parsing_spec_builder {
 	/// Consume the (boxed) [`ParsingSpecBuilder`] to construct a shared [`ParsingSpec`].
 	///
 	/// The spec is returned behind an [`Arc`] so it can outlive any single [`Parser`] and back
-	/// several of them (see [`log_surgeon_parsing_spec_create_parser`]),
-	/// and/or be searched directly.
+	/// several of them (see [`log_surgeon_parsing_spec_create_parser`]), and/or be searched
+	/// directly.
 	#[unsafe(no_mangle)]
 	extern "C" fn log_surgeon_parsing_spec_builder_build(
 		builder: Box<ParsingSpecBuilder>,
@@ -285,9 +284,8 @@ mod search {
 	}
 }
 
-/// Ideally, these would be defined by a macro,
-/// but then `cbindgen` can't process them without `-Zunpretty=expanded`,
-/// which is only in nightly...
+/// Ideally, these would be defined by a macro, but then `cbindgen` can't process them without
+/// `-Zunpretty=expanded`, which is only in nightly...
 mod clone_impls {
 	use super::*;
 
@@ -318,9 +316,8 @@ mod clone_impls {
 	}
 }
 
-/// Ideally, these would be defined by a macro,
-/// but then `cbindgen` can't process them without `-Zunpretty=expanded`,
-/// which is only in nightly...
+/// Ideally, these would be defined by a macro, but then `cbindgen` can't process them without
+/// `-Zunpretty=expanded`, which is only in nightly...
 mod destructor_impls {
 	use super::*;
 

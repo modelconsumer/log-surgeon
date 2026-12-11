@@ -1,18 +1,16 @@
 use std::str::Chars;
 
-/// A wrapper around a `char` that implements [`Display`] (and consequently [`ToString`])
-/// by escaping special characters with backslash and a control character:
+/// A wrapper around a `char` that implements [`Display`] (and consequently [`ToString`]) by
+/// escaping special characters with backslash and a control character:
 ///
 /// - backslash (`\\`),
 /// - ASCII whitespace (`\t`, `\r`, `\n`),
-/// - non-printable ASCII characters (outside the range `0x20..0x7E`)
-///   and non-ASCII Unicode characters (e.g. `\u{80}`),
+/// - non-printable ASCII characters (outside the range `0x20..0x7E`) and non-ASCII Unicode
+///     characters (e.g. `\u{80}`),
 /// - single and double quotes (`\'`, `\"`).
 ///
-/// This matches [`char::escape_default`],
-/// except Unicode escapes are zero-padded to an even number of hex digits
-/// (e.g. `\u{0434}` rather than `\u{434}`),
-/// as required by [`Escaped::unescape`].
+/// This matches [`char::escape_default`], except Unicode escapes are zero-padded to an even number
+/// of hex digits (e.g. `\u{0434}` rather than `\u{434}`), as required by [`Escaped::unescape`].
 #[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Escaped {
 	ch: char,
@@ -36,8 +34,7 @@ impl Escaped {
 		Self { ch }
 	}
 
-	/// Parse a regular or escaped character;
-	/// returns the remaining input and processed character.
+	/// Parse a regular or escaped character; returns the remaining input and processed character.
 	///
 	/// See also: [`Escaped::unescape_on_control_character`].
 	pub fn unescape(input: &str) -> Result<(&str, char), InvalidEscape> {
@@ -54,16 +51,15 @@ impl Escaped {
 		}
 	}
 
-	/// Almost the inverse of `Escaped::escape(ch).to_string()`;
-	/// assumes the escaping backslash has already been encountered,
-	/// and switches on the first character of `input`.
+	/// Almost the inverse of `Escaped::escape(ch).to_string()`; assumes the escaping backslash has
+	/// already been encountered, and switches on the first character of `input`.
 	///
 	/// - a (second) backslash for a literal backslash.
 	/// - `'` for a literal single quote.
 	/// - `"` for a literal double quote.
 	/// - `t`, `r`, `n`: tab, carriage return, and newline respectively.
 	/// - `u{xx}`, `u{xxyy}`, `u{xxyyzz}` for a Unicode code point in hexadecimal representation.
-	///   - Hex digits may be upper or lower case, and must come in pairs.
+	///     - Hex digits may be upper or lower case, and must come in pairs.
 	pub fn unescape_on_control_character(input: &str) -> Result<(&str, char), InvalidEscape> {
 		let mut chars: Chars<'_> = input.chars();
 
@@ -128,8 +124,8 @@ impl std::fmt::Display for Escaped {
 	fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		use std::fmt::Write;
 
-		// `char::escape_default` emits the minimal number of hex digits for Unicode escapes,
-		// but `Escaped::unescape` requires them in pairs.
+		// `char::escape_default` emits the minimal number of hex digits for Unicode escapes, but
+		// `Escaped::unescape` requires them in pairs.
 		let escaped: std::char::EscapeDefault = self.ch.escape_default();
 		if escaped.len() <= 2 {
 			return escaped.fmt(fmt);

@@ -19,8 +19,8 @@ pub struct AnchoredRegex {
 	pub anchor_after: bool,
 	/// The regex, whose top-level item is an implicit [`Regex::Capture`] of the entire regex.
 	pub regex: Regex,
-	/// Metadata for each [`Regex::Capture`], indexed by [`Capture::id`].
-	/// The first entry (id `0`) is the implicit root capture of the entire regex.
+	/// Metadata for each [`Regex::Capture`], indexed by [`Capture::id`]. The first entry (id `0`)
+	/// is the implicit root capture of the entire regex.
 	pub captures: Vec<CaptureInfo>,
 }
 
@@ -36,10 +36,9 @@ pub enum Regex {
 		items: Vec<(char, char)>,
 	},
 	KleeneClosure(Box<Regex>),
-	/// In terms of matching (e.g. when building the NFA),
-	/// this variant is equivalent to ("desugars as") a sequence of
-	/// the inner item and the Kleene closure of the item
-	/// (see [`Regex::wrap_as_desugared_kleene_plus`]).
+	/// In terms of matching (e.g. when building the NFA), this variant is equivalent to ("desugars
+	/// as") a sequence of the inner item and the Kleene closure of the item (see
+	/// [`Regex::wrap_as_desugared_kleene_plus`]).
 	///
 	/// However, when parsing patterns, we store `(item)+` explicitly so we can (re)serialize it
 	/// without the "desguaring".
@@ -51,9 +50,8 @@ pub enum Regex {
 	},
 	Sequence(Vec<Regex>),
 	Alternation(Vec<Regex>),
-	/// No effect on string matching;
-	/// this variant is for "remembering" the original structure/definition
-	/// of a pattern from a [`crate::parsing_spec::ParsingSpec`].
+	/// No effect on string matching; this variant is for "remembering" the original
+	/// structure/definition of a pattern from a [`crate::parsing_spec::ParsingSpec`].
 	Placeholder {
 		name: Arc<str>,
 		item: Box<Regex>,
@@ -65,8 +63,8 @@ pub struct Capture {
 	pub name: Arc<str>,
 	pub item: Box<Regex>,
 
-	/// ID statically assigned left-to-right (pre-order) based on the regex pattern.
-	/// Indexes into [`AnchoredRegex::captures`] (and, later, `RootRule::rule_info`).
+	/// ID statically assigned left-to-right (pre-order) based on the regex pattern. Indexes into
+	/// [`AnchoredRegex::captures`] (and, later, `RootRule::rule_info`).
 	pub id: u16,
 }
 
@@ -85,19 +83,19 @@ impl Capture {
 	}
 }
 
-/// Per-[`Capture`] metadata, computed once the whole pattern is known;
-/// see [`AnchoredRegex::captures`].
+/// Per-[`Capture`] metadata, computed once the whole pattern is known; see
+/// [`AnchoredRegex::captures`].
 #[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
 pub struct CaptureInfo {
 	pub name: Arc<str>,
 	pub id: u16,
 	/// ID of the parent capture; `0` for the root capture (which is its own parent).
 	pub parent_id: u16,
-	/// Total number of nested captures (recursively/arbitrarily deep);
-	/// `0` iff this is a "leaf" capture.
+	/// Total number of nested captures (recursively/arbitrarily deep); `0` iff this is a "leaf"
+	/// capture.
 	pub descendants: u16,
-	/// Qualified name w.r.t captures including the leading dot;
-	/// a top-level capture is ".a", a second-level capture is ".a.b".
+	/// Qualified name w.r.t captures including the leading dot; a top-level capture is ".a", a
+	/// second-level capture is ".a.b".
 	pub qualified_name: Arc<str>,
 }
 
@@ -117,10 +115,8 @@ impl std::fmt::Debug for Regex {
 	}
 }
 
-// These fields are not currently explicitly used,
-// but are relevant in the `Debug` implementation
-// and would be needed to provide better (more specific)
-// error messages in the future.
+// These fields are not currently explicitly used, but are relevant in the `Debug` implementation
+// and would be needed to provide better (more specific) error messages in the future.
 #[derive(Debug)]
 pub struct RegexError {
 	pub consumed: String,
@@ -128,8 +124,8 @@ pub struct RegexError {
 	pub kind: RegexErrorKind,
 }
 
-/// Note: Most errors are parsing/syntax errors, but not all.
-/// Strictly speaking, we could separate them, but would probably be excessive right now.
+/// Note: Most errors are parsing/syntax errors, but not all. Strictly speaking, we could separate
+/// them, but would probably be excessive right now.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum RegexErrorKind {
 	/// Expected a certain character, e.g. '<' after '?' in a capture.
@@ -140,19 +136,18 @@ pub enum RegexErrorKind {
 	InvalidTerm,
 	/// Expected a literal character in a bracketed expression.
 	ExpectedLiteralInBracketedExpression,
-	/// An empty bracketed expression "[]";
-	/// not meaningful since it corresponds to an empty set of characters.
-	/// Note that "[^]" is allowed, being equivalent to the wildcard ".".
+	/// An empty bracketed expression "[]"; not meaningful since it corresponds to an empty set of
+	/// characters. Note that "[^]" is allowed, being equivalent to the wildcard ".".
 	EmptyBrackets,
 	/// Bracket range `min > max` (semantic error).
 	InvalidBracketRange(char, char),
 	/// Invalid escape character.
 	InvalidEscape,
-	/// Invalid repetition bound; `min > max` or `max == 0`
-	/// (semantic error, like `InvalidBracketRange`).
+	/// Invalid repetition bound; `min > max` or `max == 0` (semantic error, like
+	/// `InvalidBracketRange`).
 	InvalidRepetitionBound(u32, u32),
-	/// Too large of a repetition bound
-	/// (~implementation detail/restriction; repetition bounds are stored as `u32`).
+	/// Too large of a repetition bound (~implementation detail/restriction; repetition bounds are
+	/// stored as `u32`).
 	NumberTooBig,
 	/// Expected decimal digits (for repetition bound) (syntax error).
 	ExpectedDecimalDigits,
@@ -168,26 +163,21 @@ pub enum RegexErrorKind {
 	EscapeClassInBracketRange,
 	/// An inverted escape class (e.g. "\\D") was used inside a bracketed expression.
 	InvertedEscapeClassInBrackets,
-	/// Used for parsing a non-special character (`negate == true`)
-	/// and for parsing an escaped special character (`negate == false`).
-	/// This shouldn't actually bubble up publicly;
-	/// it'll either get consumed by/turned into
-	/// `ExpectedLiteralInBracketedExpression` or `InvalidTerm`,
+	/// Used for parsing a non-special character (`negate == true`) and for parsing an escaped
+	/// special character (`negate == false`). This shouldn't actually bubble up publicly; it'll
+	/// either get consumed by/turned into `ExpectedLiteralInBracketedExpression` or `InvalidTerm`,
 	/// but exists because 1. it models "what's happening", and 2. it's useful for debugging.
 	ExpectedOneOf {
 		characters: &'static str,
 		negate: bool,
 	},
-	/// No definition for placeholder.
-	/// TODO: this could be `Arc<str>`?
+	/// No definition for placeholder. TODO: this could be `Arc<str>`?
 	UndefinedPlaceholder(String),
-	/// A (sub)expression of a regex can match an empty string,
-	/// which isn't meaningful for parsing.
+	/// A (sub)expression of a regex can match an empty string, which isn't meaningful for parsing.
 	/// See [`Regex::is_nullable`].
 	NullableExpression(Box<Regex>),
-	/// An error from nom; should be caught/never bubble up,
-	/// but used to implement the trait [`nom::error::ParseError`],
-	/// and useful for debugging/failing gracefully.
+	/// An error from nom; should be caught/never bubble up, but used to implement the trait
+	/// [`nom::error::ParseError`], and useful for debugging/failing gracefully.
 	Nom(NomErrorKind),
 }
 
@@ -204,8 +194,7 @@ impl From<AnchoredRegex> for String {
 }
 
 impl AnchoredRegex {
-	/// The underlying expression, without the implicit root capture;
-	/// see [`AnchoredRegex::regex`].
+	/// The underlying expression, without the implicit root capture; see [`AnchoredRegex::regex`].
 	pub fn root_item(&self) -> &Regex {
 		match &self.regex {
 			Regex::Capture(capture) => &capture.item,
@@ -213,8 +202,8 @@ impl AnchoredRegex {
 		}
 	}
 
-	/// The pattern of the underlying regex, without the implicit root capture;
-	/// see [`AnchoredRegex::regex`].
+	/// The pattern of the underlying regex, without the implicit root capture; see
+	/// [`AnchoredRegex::regex`].
 	pub fn to_pattern(&self) -> String {
 		let pattern: String = self.root_item().to_pattern();
 		let anchor_before: &str = if self.anchor_before { "^" } else { "" };
@@ -247,17 +236,17 @@ impl From<Regex> for String {
 }
 
 impl Regex {
-	/// An "invalid" `Regex` value; conceptually (and literally) it matches no strings,
-	/// so it's not meaningful in an actual parsing spec.
+	/// An "invalid" `Regex` value; conceptually (and literally) it matches no strings, so it's not
+	/// meaningful in an actual parsing spec.
 	///
-	/// Currently, only used during pattern parsing for [`Regex::Placeholder`],
-	/// where the actual placeholder value will be filled in later.
+	/// Currently, only used during pattern parsing for [`Regex::Placeholder`], where the actual
+	/// placeholder value will be filled in later.
 	pub const NIL: Self = Self::Alternation(Vec::new());
 
 	pub const EPSILON: Self = Self::Sequence(Vec::new());
 
-	/// String representation/"to pattern" conversion of this regex,
-	/// replacing any leading or trailing space literal with `[ ]` for explicitness.
+	/// String representation/"to pattern" conversion of this regex, replacing any leading or
+	/// trailing space literal with `[ ]` for explicitness.
 	pub fn to_pattern(&self) -> String {
 		let mut pattern: String = self.to_pattern_internal();
 
@@ -292,10 +281,9 @@ impl Regex {
 						buffer.push('\\');
 						buffer.push(ch);
 					} else if ch == '-' || ch == '^' {
-						// This is needed, for example,
-						// for `[a\-z]` as 3 characters but not `[a-]`,
-						// and for `[\^a]` as a literal caret but not `[a^]`.
-						// However, we always escape them for simplicity and clarity.
+						// This is needed, for example, for `[a\-z]` as 3 characters but not `[a-]`,
+						// and for `[\^a]` as a literal caret but not `[a^]`. However, we always
+						// escape them for simplicity and clarity.
 						buffer.push('\\');
 						buffer.push(ch);
 					} else {
@@ -363,8 +351,8 @@ impl Regex {
 
 	/// Parenthesizes a subexpression if necessary; see [`Regex::precedence`].
 	///
-	/// Repetition suffixes can't be stacked (e.g. `a++` or `a{2}{3}` are invalid),
-	/// so a repetition directly inside another repetition is also parenthesized.
+	/// Repetition suffixes can't be stacked (e.g. `a++` or `a{2}{3}` are invalid), so a repetition
+	/// directly inside another repetition is also parenthesized.
 	fn surround(&self, item: &Self) -> String {
 		let sub_pattern: String = item.to_pattern_internal();
 		if (item.precedence() < self.precedence()) || (self.is_repetition() && item.is_repetition())
@@ -375,10 +363,9 @@ impl Regex {
 		}
 	}
 
-	/// Lower value is lower precedence;
-	/// if an expression contains a subexpression with strictly lower precedence,
-	/// the subexpression must be parenthesized,
-	/// except for a capture, which is "already" parenthesized.
+	/// Lower value is lower precedence; if an expression contains a subexpression with strictly
+	/// lower precedence, the subexpression must be parenthesized, except for a capture, which is
+	/// "already" parenthesized.
 	fn precedence(&self) -> isize {
 		match self {
 			Self::Alternation(_) => 0,
@@ -401,8 +388,8 @@ impl Regex {
 }
 
 impl Regex {
-	/// "Desugars" a pattern `(self)+` as `(self)(self)*`;
-	/// see [`Regex::KleenePlus`] for more details.
+	/// "Desugars" a pattern `(self)+` as `(self)(self)*`; see [`Regex::KleenePlus`] for more
+	/// details.
 	pub fn wrap_as_desugared_kleene_plus(&self) -> Self {
 		Self::Sequence(vec![
 			self.clone(),
@@ -425,12 +412,10 @@ impl Regex {
 		}
 	}
 
-	/// Whether this regex accepts an empty string;
-	/// if so, return the first (minimal) child that is nullable,
-	/// for diagnostics/reporting.
+	/// Whether this regex accepts an empty string; if so, return the first (minimal) child that is
+	/// nullable, for diagnostics/reporting.
 	///
-	/// An empty should not be parsable,
-	/// but repetition suffixes allow for empty matches.
+	/// An empty should not be parsable, but repetition suffixes allow for empty matches.
 	///
 	/// ```rust
 	/// use log_surgeon::regex::RegexErrorKind;
@@ -438,8 +423,14 @@ impl Regex {
 	///
 	/// assert_eq!(Regex::from_pattern("").unwrap_err().kind, RegexErrorKind::InvalidTerm);
 	///
-	/// std::assert_matches!(Regex::from_pattern("a*").unwrap_err().kind, RegexErrorKind::NullableExpression(_));
-	/// std::assert_matches!(Regex::from_pattern("a{0,3}").unwrap_err().kind, RegexErrorKind::NullableExpression(_));
+	/// std::assert_matches!(
+	///     Regex::from_pattern("a*").unwrap_err().kind,
+	///     RegexErrorKind::NullableExpression(_)
+	/// );
+	/// std::assert_matches!(
+	///     Regex::from_pattern("a{0,3}").unwrap_err().kind,
+	///     RegexErrorKind::NullableExpression(_)
+	/// );
 	///
 	/// assert_eq!(Regex::from_pattern("a").unwrap().is_nullable(), None);
 	/// ```

@@ -15,8 +15,8 @@ fn all_sccs(adj: &[Vec<usize>]) -> TarjanSccs {
 	sccs(adj, &entries)
 }
 
-/// Computes SCCs by mutual reachability, as an independent oracle.
-/// The resulting partition is normalized (both the list and each component sorted).
+/// Computes SCCs by mutual reachability, as an independent oracle. The resulting partition is
+/// normalized (both the list and each component sorted).
 fn sccs_brute_force(adj: &[Vec<usize>]) -> Vec<Vec<usize>> {
 	let n: usize = adj.len();
 

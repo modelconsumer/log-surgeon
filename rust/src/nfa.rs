@@ -31,13 +31,13 @@ pub struct NfaState {
 	/// ID and also an index into an [`Nfa`]'s list of states.
 	pub idx: NfaIdx,
 	pub transitions: Transitions,
-	/// If this is an accepting state: the rule it accepts for,
-	/// and the encoding (if any) of the matched lexeme.
+	/// If this is an accepting state: the rule it accepts for, and the encoding (if any) of the
+	/// matched lexeme.
 	pub maybe_accepting_data: Option<(RuleIdx, Option<EncodingIdx>)>,
 	/// Not strictly needed, but useful for debugging (including DOT output).
 	///
-	/// Note 2026-09-16 (0d98b9b9a09fa072fc676a069e55a3a07bdf5c74):
-	/// No major performance impact of formatting all the detailed state names.
+	/// Note 2026-09-16 (0d98b9b9a09fa072fc676a069e55a3a07bdf5c74): No major performance impact of
+	/// formatting all the detailed state names.
 	pub name: Cow<'static, str>,
 }
 
@@ -48,24 +48,21 @@ pub struct NfaIdx(usize);
 
 /// By construction, an NFA state has homogenous transitions of one of these kinds.
 ///
-/// Extra spontaneous transitions can be used to preserve this property,
-/// even if they aren't otherwise necessary.
+/// Extra spontaneous transitions can be used to preserve this property, even if they aren't
+/// otherwise necessary.
 ///
-/// Furthermore, the predecessor states of an NFA state should,
-/// by construction, also have the same kind of transitions.
+/// Furthermore, the predecessor states of an NFA state should, by construction, also have the same
+/// kind of transitions.
 ///
 /// See [`crate::dfa::Kernel`] for the "use" of this invariant.
 #[derive(Debug, Clone)]
 pub enum Transitions {
-	/// Empty transitions should use this variant;
-	/// see [`Tnfa::intersect`] for the reason.
+	/// Empty transitions should use this variant; see [`Tnfa::intersect`] for the reason.
 	Interval(IntervalTree<u32, NfaIdx>),
 	/// Priority-ordered, untagged epsilon transitions.
 	Spontaneous(Vec<NfaIdx>),
-	/// A single tagged transition;
-	/// by construction, tagged transitions are created on "fresh" states
-	/// (with no existing transitions),
-	/// and such states will not have other transitions.
+	/// A single tagged transition; by construction, tagged transitions are created on "fresh"
+	/// states (with no existing transitions), and such states will not have other transitions.
 	Tagged {
 		tag: CaptureTag,
 		positive: bool,
@@ -113,8 +110,8 @@ impl Tnfa {
 		}
 	}
 
-	/// Set the [`RuleIdx`] of all accepting states (clearing any encoding),
-	/// leaving capture tags (which carry their own [`CaptureTag::rule_idx`]) untouched.
+	/// Set the [`RuleIdx`] of all accepting states (clearing any encoding), leaving capture tags
+	/// (which carry their own [`CaptureTag::rule_idx`]) untouched.
 	pub fn with_accepting_rule(mut self, rule_idx: RuleIdx) -> Self {
 		for state in self.states.iter_mut() {
 			if let Some(accepting_data) = &mut state.maybe_accepting_data {
@@ -125,13 +122,13 @@ impl Tnfa {
 	}
 
 	// XXX: Can we refactor/redesign the outside code so this isn't needed?
-	/// A constant-time check, sound for any `Tnfa`: `true` only if no string is accepted;
-	/// i.e. there are no states, or the only state is non-accepting
-	/// (any transitions can only loop back to itself).
+	/// A constant-time check, sound for any `Tnfa`: `true` only if no string is accepted; i.e.
+	/// there are no states, or the only state is non-accepting (any transitions can only loop back
+	/// to itself).
 	///
-	/// Exact (equivalent to `!self.can_accept()`) for the output of [`Tnfa::intersect`],
-	/// which prunes all states that cannot reach an accepting state,
-	/// leaving a single non-accepting state if the intersection is empty.
+	/// Exact (equivalent to `!self.can_accept()`) for the output of [`Tnfa::intersect`], which
+	/// prunes all states that cannot reach an accepting state, leaving a single non-accepting state
+	/// if the intersection is empty.
 	pub fn definitely_cannot_accept(&self) -> bool {
 		match self.states.as_slice() {
 			[] => true,
@@ -199,14 +196,15 @@ impl Transitions {
 		}
 	}
 
-	/// Returns an iterator of successor [`NfaIdx`]s.
-	/// The elided `'_` lifetime in the return type refers to the lifetime of `&self`,
-	/// and means that the returned `dyn Iterator` will/must be valid
-	/// for at least the lifetime of `&self`.
+	/// Returns an iterator of successor [`NfaIdx`]s. The elided `'_` lifetime in the return type
+	/// refers to the lifetime of `&self`, and means that the returned `dyn Iterator` will/must be
+	/// valid for at least the lifetime of `&self`.
 	fn successors(&self) -> Box<dyn Iterator<Item = NfaIdx> + '_> {
 		/*
 		match self {
-			Self::Interval(transitions) => Box::new(transitions.iter().map(|(_interval, target)| *target)),
+			Self::Interval(transitions) => Box::new(
+				transitions.iter().map(|(_interval, target)| *target)
+			),
 			Self::Spontaneous(transitions) => Box::new(transitions.iter().copied()),
 			Self::Tagged { target, .. } => Box::new(std::iter::once(*target)),
 		}

@@ -1,9 +1,8 @@
 use super::*;
 use crate::parsing_spec::ParsingSpecBuilder;
 
-/// An empty shape has no parts to truncate.
-/// The fallback path must start from the empty-string automaton,
-/// not subtract one from an empty part list.
+/// An empty shape has no parts to truncate. The fallback path must start from the empty-string
+/// automaton, not subtract one from an empty part list.
 #[test]
 fn truncated_automaton_of_empty_shape_is_epsilon() {
 	let spec: ParsingSpec = ParsingSpecBuilder::new().build();
@@ -196,8 +195,8 @@ fn glob_matches(pattern: &[SymbolicChar], text: &[char]) -> bool {
 	}
 }
 
-/// Every value up to `length` symbols over `alphabet` and `*`,
-/// including ones with adjacent wildcards.
+/// Every value up to `length` symbols over `alphabet` and `*`, including ones with adjacent
+/// wildcards.
 fn all_values(alphabet: &[char], length: usize) -> Vec<Vec<SymbolicChar>> {
 	let mut found: Vec<Vec<SymbolicChar>> = vec![Vec::new()];
 	let mut frontier: Vec<Vec<SymbolicChar>> = vec![Vec::new()];
@@ -217,12 +216,12 @@ fn all_values(alphabet: &[char], length: usize) -> Vec<Vec<SymbolicChar>> {
 	found
 }
 
-/// `covers` is exactly glob containment: it holds iff every word matching the specific
-/// value matches the general one.
+/// `covers` is exactly glob containment: it holds iff every word matching the specific value
+/// matches the general one.
 ///
-/// Values are over `{a, b}` and words over `{a, b, c}`, so `c` serves as the fresh symbol:
-/// a failed containment always has a counterexample of at most the specific value's length
-/// (each of its `*` replaced by `c`), which the word bound exceeds.
+/// Values are over `{a, b}` and words over `{a, b, c}`, so `c` serves as the fresh symbol: a failed
+/// containment always has a counterexample of at most the specific value's length (each of its `*`
+/// replaced by `c`), which the word bound exceeds.
 #[test]
 fn covers_is_exactly_glob_containment() {
 	let values: Vec<Vec<SymbolicChar>> = all_values(&['a', 'b'], 4);
@@ -288,8 +287,8 @@ fn covers_sees_through_misaligned_wildcards() {
 	assert!(value("*").covers(&value("")));
 }
 
-/// `covers` is reflexive and transitive, which is what makes
-/// `dedup_covered_interpretations` reach a fixpoint.
+/// `covers` is reflexive and transitive, which is what makes `dedup_covered_interpretations` reach
+/// a fixpoint.
 #[test]
 fn covers_is_a_partial_order() {
 	let values: Vec<LeafQuery> = Vec::from_iter(

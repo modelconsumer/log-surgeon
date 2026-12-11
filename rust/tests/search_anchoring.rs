@@ -1,14 +1,12 @@
 //! A query is anchored at a boundary exactly when it has no wildcard there.
 //!
-//! The rule is uniform across both ends: `foo*` is anchored at the start,
-//! `*foo` at the end, `foo` at both (an exact match), and `*foo*` at neither.
-//! Both ends are expressed the same way --
-//! as a wildcard the automaton actually consumes --
-//! and the cost of the unanchored case is controlled by bounding how much of the shape is built,
-//! not by stopping the intersection early.
+//! The rule is uniform across both ends: `foo*` is anchored at the start, `*foo` at the end, `foo`
+//! at both (an exact match), and `*foo*` at neither. Both ends are expressed the same way -- as a
+//! wildcard the automaton actually consumes -- and the cost of the unanchored case is controlled by
+//! bounding how much of the shape is built, not by stopping the intersection early.
 //!
-//! These tests pin the semantics through the public entry point,
-//! so they cover `decompose`, the composition path, and the engine together.
+//! These tests pin the semantics through the public entry point, so they cover `decompose`, the
+//! composition path, and the engine together.
 
 use log_surgeon::parsing_spec::ParsingSpec;
 use log_surgeon::parsing_spec::ParsingSpecBuilder;
@@ -21,8 +19,7 @@ fn test_spec() -> ParsingSpec {
 		("level", "TRACE|DEBUG|INFO|WARN|ERROR|FATAL"),
 		("word", "[a-zA-Z]+"),
 		("digits", "[0-9]+"),
-		// The rule cannot match empty (the spec builder forbids that),
-		// but the `pad` capture can,
+		// The rule cannot match empty (the spec builder forbids that), but the `pad` capture can,
 		// so `%optional.pad%` is a variable that can stand aside entirely.
 		("optional", r"<(?<pad>[!?]*)>"),
 	] {
@@ -58,8 +55,8 @@ fn render(interpretation: &Interpretation) -> String {
 		.join(" ")
 }
 
-/// `*foo` must require the message to *end* with `foo`,
-/// the way `foo*` requires it to start with it.
+/// `*foo` must require the message to *end* with `foo`, the way `foo*` requires it to start with
+/// it.
 #[test]
 fn trailing_wildcard_decides_end_anchoring() {
 	let spec: ParsingSpec = test_spec();
@@ -101,8 +98,7 @@ fn leading_wildcard_decides_start_anchoring() {
 fn bare_query_is_anchored_at_both_ends() {
 	let spec: ParsingSpec = test_spec();
 
-	// `%word%` is `[a-zA-Z]+`, so it cannot be empty:
-	// `hello` alone is never a whole message.
+	// `%word%` is `[a-zA-Z]+`, so it cannot be empty: `hello` alone is never a whole message.
 	assert!(
 		!matches(&spec, "hello", "hello %word%"),
 		"`hello` cannot be the whole message: a space and a word must follow"
@@ -159,8 +155,7 @@ fn start_anchoring_allows_a_leading_nullable_variable() {
 	);
 }
 
-/// A non-nullable trailing variable must still emit something,
-/// so the query cannot end before it.
+/// A non-nullable trailing variable must still emit something, so the query cannot end before it.
 #[test]
 fn end_anchoring_rejects_a_trailing_non_nullable_variable() {
 	let spec: ParsingSpec = test_spec();
@@ -202,24 +197,20 @@ fn both_ends_anchored_pins_a_capture_exactly() {
 	);
 }
 
-/// The engine always intersects to the end,
-/// so an unanchored query must carry a *real* trailing wildcard rather than being allowed to
-/// stop early.
+/// The engine always intersects to the end, so an unanchored query must carry a *real* trailing
+/// wildcard rather than being allowed to stop early.
 ///
-/// This pins the contract that replaced the old `TO_END` / `WILDCARD_END` const parameters:
-/// there is no longer a mode in which the intersection accepts
-/// while the shape is mid-way through.
-/// The observable consequence is that a trailing `*` and an anchored end give genuinely different
-/// answers,
-/// and that both are reported without any synthetic wildcard being appended afterwards.
+/// This pins the contract that replaced the old `TO_END` / `WILDCARD_END` const parameters: there
+/// is no longer a mode in which the intersection accepts while the shape is mid-way through. The
+/// observable consequence is that a trailing `*` and an anchored end give genuinely different
+/// answers, and that both are reported without any synthetic wildcard being appended afterwards.
 #[test]
 fn unanchored_queries_consume_the_rest_of_the_shape() {
 	let spec: ParsingSpec = test_spec();
 
-	// The shape continues past `id=` with a non-nullable rule,
-	// so only the unanchored form matches;
-	// the anchored one must not,
-	// which it could not express if the engine stopped at the query's last run.
+	// The shape continues past `id=` with a non-nullable rule, so only the unanchored form matches;
+	// the anchored one must not, which it could not express if the engine stopped at the query's
+	// last run.
 	assert!(matches(&spec, "*id=*", "id=%digits%"));
 	assert!(!matches(&spec, "*id=", "id=%digits%"));
 
@@ -244,13 +235,10 @@ fn unanchored_queries_consume_the_rest_of_the_shape() {
 
 /// An unanchored query reports nothing past its last literal character.
 ///
-/// The engine now runs to the end of the shape,
-/// so it *sees* the trailing parts;
-/// they must still be dropped from the result,
-/// because the trailing wildcard leaves them unconstrained
-/// and reporting each as a bare `*` would carry no information.
-/// Positional identity is read left to right,
-/// so trimming the tail cannot disturb it.
+/// The engine now runs to the end of the shape, so it *sees* the trailing parts; they must still be
+/// dropped from the result, because the trailing wildcard leaves them unconstrained and reporting
+/// each as a bare `*` would carry no information. Positional identity is read left to right, so
+/// trimming the tail cannot disturb it.
 #[test]
 fn trailing_unconstrained_parts_are_not_reported() {
 	let spec: ParsingSpec = test_spec();
@@ -321,9 +309,8 @@ fn decompose_and_engine_agree_on_anchoring() {
 	}
 }
 
-/// `**` says exactly what `*` does, so it is collapsed at parse:
-/// anchoring is read off the first and last symbol, and nothing downstream sees a doubled
-/// wildcard.
+/// `**` says exactly what `*` does, so it is collapsed at parse: anchoring is read off the first
+/// and last symbol, and nothing downstream sees a doubled wildcard.
 #[test]
 fn adjacent_wildcards_collapse_at_parse() {
 	let spec: ParsingSpec = test_spec();
@@ -365,8 +352,8 @@ fn adjacent_wildcards_collapse_at_parse() {
 
 /// The two degenerate queries: `*` constrains nothing, `` constrains everything.
 ///
-/// Both have no literal runs, so they are told apart only by anchoring,
-/// which is why it is derived from the query rather than from its runs.
+/// Both have no literal runs, so they are told apart only by anchoring, which is why it is derived
+/// from the query rather than from its runs.
 #[test]
 fn wildcard_only_and_empty_queries() {
 	let spec: ParsingSpec = test_spec();
@@ -381,8 +368,8 @@ fn wildcard_only_and_empty_queries() {
 		);
 	}
 
-	// `` is anchored at both ends, so it matches only a shape that can produce nothing,
-	// and then pins every variable to the empty string.
+	// `` is anchored at both ends, so it matches only a shape that can produce nothing, and then
+	// pins every variable to the empty string.
 	assert!(
 		!matches(&spec, "", "hello %word%"),
 		"static text cannot vanish"

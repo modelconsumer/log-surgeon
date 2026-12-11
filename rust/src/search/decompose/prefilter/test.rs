@@ -33,9 +33,8 @@ fn is_rejected(spec: &ParsingSpec, shape: &str, query: &str) -> bool {
 fn static_text_must_match_verbatim() {
 	let spec: ParsingSpec = test_spec();
 	assert!(!is_rejected(&spec, "hello %word%", "*hello*"));
-	// `%word%` can emit `hxllo`'s letters,
-	// so the prefilter can only reject once the run has to involve the static text.
-	// Use a character no part can emit to isolate the static-text check.
+	// `%word%` can emit `hxllo`'s letters, so the prefilter can only reject once the run has to
+	// involve the static text. Use a character no part can emit to isolate the static-text check.
 	assert!(is_rejected(&spec, "hello %word%", "*h#llo*"));
 }
 
@@ -68,8 +67,7 @@ fn fixed_text_is_accepted_when_some_part_can_produce_every_piece() {
 #[test]
 fn runs_must_match_in_order() {
 	let spec: ParsingSpec = test_spec();
-	// Both runs exist in the shape, but in the opposite order,
-	// so no walk consumes them in order.
+	// Both runs exist in the shape, but in the opposite order, so no walk consumes them in order.
 	// This is the key improvement over checking each run independently.
 	assert!(!is_rejected(&spec, "aaa %word% zzz", "*aaa*zzz*"));
 	assert!(is_rejected(&spec, "aaa %digits% zzz", "*zzz*aaa*"));
@@ -107,8 +105,7 @@ fn wildcard_only_query_is_never_rejected() {
 
 #[test]
 fn adjacent_wildcards_collapse_at_parse() {
-	// Runs of wildcards collapse at parse,
-	// so they cannot change what the prefilter decides.
+	// Runs of wildcards collapse at parse, so they cannot change what the prefilter decides.
 	assert_eq!(symbols_of("*ab*"), symbols_of("**ab**"));
 	assert_eq!(symbols_of("*a*b*"), symbols_of("*a***b*"));
 }
@@ -116,8 +113,8 @@ fn adjacent_wildcards_collapse_at_parse() {
 #[test]
 fn empty_query_requires_an_empty_message() {
 	let spec: ParsingSpec = test_spec();
-	// The empty query is anchored at both ends, so it matches only a message of nothing.
-	// Static text cannot vanish; a variable is conservatively assumed able to.
+	// The empty query is anchored at both ends, so it matches only a message of nothing. Static
+	// text cannot vanish; a variable is conservatively assumed able to.
 	assert!(is_rejected(&spec, "a%word%", ""));
 	assert!(!is_rejected(&spec, "%word%", ""));
 }

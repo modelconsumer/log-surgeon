@@ -24,13 +24,13 @@ impl<T> Csr<T> {
 		// Flat array of all edges.
 		let mut edges: Vec<Edge<T>> = Vec::new();
 
-		// The edges of state `i` should be `edges[offsets[i]..offsets[i + 1]]`.
-		// In other words, `offsets[i]` is the start, `offsets[i + 1]` is the end.
+		// The edges of state `i` should be `edges[offsets[i]..offsets[i + 1]]`. In other words,
+		// `offsets[i]` is the start, `offsets[i + 1]` is the end.
 		let mut offsets: Vec<usize> = vec![0; num_vertices + 1];
 
 		for (source, target, value) in get_edges {
-			// Initially, we store the number of edges for `i` in `offsets[i + 1]`;
-			// the start of `i + 1`'s transitions are offset by (at least) `i`'s transitions.
+			// Initially, we store the number of edges for `i` in `offsets[i + 1]`; the start of
+			// `i + 1`'s transitions are offset by (at least) `i`'s transitions.
 			offsets[source + 1] += 1;
 			edges.push(Edge {
 				source,
@@ -39,9 +39,8 @@ impl<T> Csr<T> {
 			});
 		}
 
-		// Now, `offsets[i + 1]` includes "just" the contribution from state `i`.
-		// The following compounding sum updates the offsets
-		// to include the contribution from states `0..(i - 1)`.
+		// Now, `offsets[i + 1]` includes "just" the contribution from state `i`. The following
+		// compounding sum updates the offsets to include the contribution from states `0..(i - 1)`.
 		for i in 1..offsets.len() {
 			offsets[i] += offsets[i - 1];
 		}
@@ -50,8 +49,7 @@ impl<T> Csr<T> {
 		// Process vertices left to right.
 		for source in 0..num_vertices {
 			let end: usize = offsets[source + 1];
-			// Process the edges in the current bucket;
-			// if an edge sticks out, put it in its place.
+			// Process the edges in the current bucket; if an edge sticks out, put it in its place.
 			while cursors[source] < end {
 				let edge_source: usize = edges[cursors[source]].source;
 				if edge_source == source {

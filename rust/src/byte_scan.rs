@@ -1,17 +1,13 @@
-//! SIMD scans over byte sets,
-//! for the lexer's delimiter and unanchored-first-byte prefilters
-//! (see `docs/leftmost-longest-lexing.md`, design B).
+//! SIMD scans over byte sets, for the lexer's delimiter and unanchored-first-byte prefilters (see
+//! `docs/leftmost-longest-lexing.md`, design B).
 //!
 //! [`ByteSet`] precomputes whatever representation fits the set:
 //! - `Eq` compares each byte in the set individually (broadcast + `simd_eq`).
-//! - `Nibbles` uses SSSE3-style nibble tables.
-//!   A byte `b` is in the set iff `lo[b & 0xF]` and `hi[b >> 4]` share a bit.
-//!   Bits encode *classes* of high nibbles;
-//!   when more than 8 distinct row masks occur, rows are merged,
-//!   which makes membership an over-approximation.
-//!   [`u8x16::shuffle_zeroing`] guarantees zero lookups for out-of-range indices
-//!   even when AVX2's `vpshufb` is used, so bytes >= 0x80 (high bit) never match
-//!   from a wrapped index.
+//! - `Nibbles` uses SSSE3-style nibble tables. A byte `b` is in the set iff `lo[b & 0xF]` and
+//!     `hi[b >> 4]` share a bit. Bits encode *classes* of high nibbles; when more than 8 distinct
+//!     row masks occur, rows are merged, which makes membership an over-approximation.
+//!     [`u8x16::shuffle_zeroing`] guarantees zero lookups for out-of-range indices even when AVX2's
+//!     `vpshufb` is used, so bytes >= 0x80 (high bit) never match from a wrapped index.
 
 #[cfg(test)]
 mod test;
@@ -41,8 +37,8 @@ impl ByteSet {
 			};
 		}
 
-		// Column masks: low nibble -> bitmask of member high nibbles.
-		// For any row order `row_bit` (1, 2, ..., 128 or truncated), tables
+		// Column masks: low nibble -> bitmask of member high nibbles. For any row order `row_bit`
+		// (1, 2, ..., 128 or truncated), tables
 		//   hi_table[h] = row_bit[h]
 		//   lo_table[l] = OR_{h in column l} row_bit[h]
 		// give member(h, l) iff `lo_table[l] & hi_table[h] != 0`, *provided rows are distinct*:
@@ -80,12 +76,11 @@ impl ByteSet {
 
 	/// Whether `byte` matches the set (possibly a superset for `Nibbles`, see above).
 	///
-	/// WARNING: a false positive always shares its high nibble with some member
-	/// (`high[b >> 4]` is zero for any other high nibble).
-	/// The lexer relies on this so that its scan never matches a UTF-8 continuation byte
-	/// (see `ParsingSpec::scan`); keep it if the representation changes.
-	/// Callers use this only when they already know the set is exact
-	/// or when a superset is acceptable as a filter.
+	/// WARNING: a false positive always shares its high nibble with some member (`high[b >> 4]` is
+	/// zero for any other high nibble). The lexer relies on this so that its scan never matches a
+	/// UTF-8 continuation byte (see `ParsingSpec::scan`); keep it if the representation changes.
+	/// Callers use this only when they already know the set is exact or when a superset is
+	/// acceptable as a filter.
 	pub fn contains(&self, byte: u8) -> bool {
 		match self {
 			Self::Empty => false,
@@ -98,17 +93,17 @@ impl ByteSet {
 		}
 	}
 
-	/// Whether the representation matches the construction-time set exactly
-	/// (no merged-row over-approximation for `Nibbles`).
+	/// Whether the representation matches the construction-time set exactly (no merged-row
+	/// over-approximation for `Nibbles`).
 	pub fn is_exact(&self) -> bool {
 		match self {
 			Self::Empty | Self::Eq { .. } => true,
 			Self::Nibbles { low, high } => {
 				let lows: [u8; 16] = low.to_array();
 				let highs: [u8; 16] = high.to_array();
-				// Over-approximation happens iff two high-nibble rows share a bit.
-				// So: every nonzero high entry must be a distinct power of two
-				// (unique bits never co-occur falsely).
+				// Over-approximation happens iff two high-nibble rows share a bit. So: every
+				// nonzero high entry must be a distinct power of two (unique bits never co-occur
+				// falsely).
 				let used: u8 = highs
 					.iter()
 					.filter(|&&h| h != 0)
@@ -123,9 +118,9 @@ impl ByteSet {
 		}
 	}
 
-	/// Offset of the first byte in the set (or its superset, for `Nibbles`), or `None`.
-	/// Callers relying on exactness should check [`ByteSet::is_exact`],
-	/// or re-test hits with `contains` on the original set.
+	/// Offset of the first byte in the set (or its superset, for `Nibbles`), or `None`. Callers
+	/// relying on exactness should check [`ByteSet::is_exact`], or re-test hits with `contains` on
+	/// the original set.
 	pub fn find_in(&self, bytes: &[u8]) -> Option<usize> {
 		let mut chunks = bytes.chunks_exact(16);
 		let mut index: usize = 0;

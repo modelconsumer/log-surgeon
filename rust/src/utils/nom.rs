@@ -6,8 +6,8 @@ use nom::error::ParseError;
 pub struct NomUtils;
 
 impl NomUtils {
-	/// Parse and return a single `CHAR`,
-	/// returning a [`NomErr::Error`] of `<E as ParseError>::from_char` otherwise.
+	/// Parse and return a single `CHAR`, returning a [`NomErr::Error`] of
+	/// `<E as ParseError>::from_char` otherwise.
 	pub fn parse_char<'a, const CHAR: char, E>(input: &'a str) -> IResult<&'a str, char, E>
 	where
 		E: ParseError<&'a str>,
@@ -27,9 +27,8 @@ impl NomUtils {
 		Err(NomErr::Error(E::from_char(input, CHAR)))
 	}
 
-	/// Parse `inside` between `OPEN` and `CLOSE` characters;
-	/// "cut" (commit to this parse) after seeing the opening character;
-	/// i.e. transform [`NomErr::Error`] to [`NomErr::Failure`].
+	/// Parse `inside` between `OPEN` and `CLOSE` characters; "cut" (commit to this parse) after
+	/// seeing the opening character; i.e. transform [`NomErr::Error`] to [`NomErr::Failure`].
 	///
 	/// See also:
 	/// - [`nom::combinator::cut`].
@@ -44,13 +43,12 @@ impl NomUtils {
 	{
 		use nom::combinator::cut;
 
-		// Since `cut` takes its argument by value,
-		// `cut`ting the parsers inside the closure makes it `FnOnce`
-		// (it can only be moved once inside the closure,
-		// where it can only be moved once to `cut`).
+		// Since `cut` takes its argument by value, `cut`ting the parsers inside the closure makes
+		// it `FnOnce` (it can only be moved once inside the closure, where it can only be moved
+		// once to `cut`).
 		//
-		// Constructing the `cut` parsers outside,
-		// the closure is `FnMut` is `Parser::parse` takes `&mut self`.
+		// Constructing the `cut` parsers outside, the closure is `FnMut` is `Parser::parse` takes
+		// `&mut self`.
 		//
 		// `cut` returns `impl Parser`, so we can't annotate with an explicit type.
 		let mut cut_inside: _ = cut(inside);
@@ -59,9 +57,8 @@ impl NomUtils {
 		move |input| {
 			let (input, _): (&str, char) = NomUtils::parse_char::<OPEN, E>(input)?;
 
-			// At this point, we've seen/parsed the opening character.
-			// "Cut" (require) `inside` to parse necessarily,
-			// as well as the closing character.
+			// At this point, we've seen/parsed the opening character. "Cut" (require) `inside` to
+			// parse necessarily, as well as the closing character.
 			let (input, output): (&str, O) = cut_inside.parse(input)?;
 			let (input, _): (&str, char) = cut_close.parse(input)?;
 

@@ -1,10 +1,9 @@
 //! A cache of [`ShapeModel`]s, keyed by log shape.
 //!
-//! Building a model walks the whole shape and resolves every variable against the spec.
-//! Shapes are long (thousands of characters is normal),
-//! and a caller typically searches the same set of shapes repeatedly,
-//! so rebuilding per query dominates the cost of [`crate::search::decompose`].
-//! The cache makes it a once-per-shape cost instead.
+//! Building a model walks the whole shape and resolves every variable against the spec. Shapes are
+//! long (thousands of characters is normal), and a caller typically searches the same set of shapes
+//! repeatedly, so rebuilding per query dominates the cost of [`crate::search::decompose`]. The
+//! cache makes it a once-per-shape cost instead.
 //!
 //! Backed by a [`Memo`], so it can sit behind a shared reference on a long-lived owner such as
 //! [`crate::parsing_spec::ParsingSpec`].
@@ -20,9 +19,8 @@ use crate::search::decompose::memo::Memo;
 
 /// A shape-keyed cache of [`ShapeModel`]s.
 ///
-/// [`Clone`] clones the entries, and the models are behind [`Arc`],
-/// so a clone (as of a [`crate::parser::Parser`]) shares the built models
-/// rather than rebuilding them.
+/// [`Clone`] clones the entries, and the models are behind [`Arc`], so a clone (as of a
+/// [`crate::parser::Parser`]) shares the built models rather than rebuilding them.
 #[derive(Clone, Debug, Default)]
 pub struct ShapeModelCache {
 	models: Memo<Box<str>, Arc<ShapeModel>>,

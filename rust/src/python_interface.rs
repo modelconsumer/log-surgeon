@@ -36,8 +36,8 @@ struct PyParser {
 
 #[pyclass(name = "LogEvent", frozen)]
 struct PyLogEvent {
-	/// Shared with each contained [`PyMatch`] so both can lazily synthesize
-	/// their Python strings without copying the full message per match.
+	/// Shared with each contained [`PyMatch`] so both can lazily synthesize their Python strings
+	/// without copying the full message per match.
 	message: Arc<str>,
 	/// The lazily synthesized message as a Python string.
 	message_cached: PyOnceLock<Py<PyString>>,
@@ -55,8 +55,8 @@ struct PyLogEvent {
 struct PyMatch {
 	#[pyo3(get)]
 	root_rule_id: Py<PyInt>,
-	/// Capture ID within [`RuleInfo`](crate::parsing_spec::RuleInfo);
-	/// `0` iff this match is a root rule.
+	/// Capture ID within [`RuleInfo`](crate::parsing_spec::RuleInfo); `0` iff this match is a root
+	/// rule.
 	#[pyo3(get)]
 	sub_rule_id: Py<PyInt>,
 
@@ -65,8 +65,8 @@ struct PyMatch {
 
 	/// Byte range of this match within [`Self::message`].
 	range: Range<usize>,
-	/// Shared with the owning [`PyLogEvent`] so both can lazily synthesize
-	/// their Python strings without copying the full message per match.
+	/// Shared with the owning [`PyLogEvent`] so both can lazily synthesize their Python strings
+	/// without copying the full message per match.
 	message: Arc<str>,
 	/// The lazily synthesized match text as a Python string.
 	text_cached: PyOnceLock<Py<PyString>>,
@@ -127,8 +127,8 @@ impl PyParser {
 		Ok(parser.spec.to_parsing_spec_definition())
 	}
 
-	/// Raises an exception if `name` is empty, or `"delimiters"`
-	/// (see [`ParsingSpecBuilder::add_rule_with_priority`]).
+	/// Raises an exception if `name` is empty, or `"delimiters"` (see
+	/// [`ParsingSpecBuilder::add_rule_with_priority`]).
 	#[pyo3(signature = (name, pattern, *, priority=0))]
 	fn add_rule(&mut self, name: &str, pattern: &str, priority: i32) -> PyResult<()> {
 		if name.is_empty() || (name == "delimiters") {
@@ -155,9 +155,8 @@ impl PyParser {
 		Ok(())
 	}
 
-	/// Also resets the parser (if compiled),
-	/// so nothing from the previous input carries over
-	/// (e.g. the next event's header, which the parser holds once found).
+	/// Also resets the parser (if compiled), so nothing from the previous input carries over (e.g.
+	/// the next event's header, which the parser holds once found).
 	fn set_input_stream(&mut self, input: &Bound<'_, PyAny>) -> PyResult<()> {
 		if let Some(parser) = self.maybe_parser.as_mut() {
 			parser.reset();
@@ -350,9 +349,9 @@ fn read_from_input(input: &Bound<'_, PyAny>, output: &mut String) -> PyResult<us
 
 		// - <https://docs.python.org/3/library/io.html#io.RawIOBase.read>
 		//
-		// > If `size` is unspecified or -1, all bytes until EOF are read.
-		// > If 0 bytes are returned, and size was not 0, this indicates end of file.
-		// > If the object is in non-blocking mode and no bytes are available, `None` is returned.
+		// > If `size` is unspecified or -1, all bytes until EOF are read. If 0 bytes are returned,
+		// > and size was not 0, this indicates end of file. If the object is in non-blocking mode
+		// > and no bytes are available, `None` is returned.
 		let data: Bound<'_, PyAny> = input.call_method0(id_read)?;
 
 		if let Some(utf8) = python_unicode_or_bytes_as_str(&data)? {

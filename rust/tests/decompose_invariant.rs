@@ -61,8 +61,8 @@ fn invariant_holds_on_corpus() {
 		"*10.250.*",
 		"*NameSystem.allocateBlock*",
 		"*terminating*",
-		// End-anchored: no trailing wildcard,
-		// so the last run must be the last thing in the message.
+		// End-anchored: no trailing wildcard, so the last run must be the last thing in the
+		// message.
 		"*blk_1073746491_5667",
 		"*terminating",
 		"*Receiving",
@@ -73,8 +73,8 @@ fn invariant_holds_on_corpus() {
 
 	for query_text in QUERIES.iter() {
 		let query: SearchString = SearchString::parse(query_text).unwrap();
-		// The runs and anchoring come from the Query,
-		// which is what carries the end-anchoring for a runless query.
+		// The runs and anchoring come from the Query, which is what carries the end-anchoring for a
+		// runless query.
 		let decomposed: Query<'_> = Query::new(&query);
 		let expected: Vec<String> = decomposed
 			.runs

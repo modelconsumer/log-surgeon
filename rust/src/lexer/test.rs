@@ -35,8 +35,8 @@ fn tokens_of(spec: &ParsingSpec, input: &str) -> Vec<String> {
 	out
 }
 
-/// An unanchored rule matches even away from delimiters
-/// (the old lexer could only match at the current position or just after a delimiter).
+/// An unanchored rule matches even away from delimiters (the old lexer could only match at the
+/// current position or just after a delimiter).
 #[test]
 fn leftmost_finds_unanchored_match_mid_gap() {
 	let spec: ParsingSpec = crate::spec! {
@@ -48,8 +48,8 @@ fn leftmost_finds_unanchored_match_mid_gap() {
 	);
 }
 
-/// Anchored and unanchored variants of the same pattern:
-/// the anchored one only fires at boundaries; ties go to the earlier rule.
+/// Anchored and unanchored variants of the same pattern: the anchored one only fires at boundaries;
+/// ties go to the earlier rule.
 #[test]
 fn anchored_vs_unanchored() {
 	let spec: ParsingSpec = crate::spec! {
@@ -98,8 +98,8 @@ fn longest_beats_order() {
 	assert_eq!(tokens_of(&spec, "abc"), vec!["V(longer:abc)", "END"]);
 }
 
-/// Gaps may contain newlines (chunked into their own tokens)
-/// before a later match; nothing may start past the first newline.
+/// Gaps may contain newlines (chunked into their own tokens) before a later match; nothing may
+/// start past the first newline.
 #[test]
 fn gap_newlines_chunked() {
 	let spec: ParsingSpec = crate::spec! {
@@ -109,8 +109,8 @@ fn gap_newlines_chunked() {
 		tokens_of(&spec, "ab\ncd\n12"),
 		vec!["S(ab)", "NL", "S(cd)", "NL", "V(n:12)", "END"]
 	);
-	// Nothing may start at newline *or later* in the same line;
-	// and a position right after a newline is a viable start.
+	// Nothing may start at newline *or later* in the same line; and a position right after a
+	// newline is a viable start.
 	assert_eq!(
 		tokens_of(&spec, "9\n9"),
 		vec!["V(n:9)", "NL", "V(n:9)", "END"]
@@ -218,8 +218,8 @@ fn reference_tokens_of(spec: &ParsingSpec, input: &str) -> Vec<String> {
 		{
 			None => {
 				assert!(pos < bytes.len());
-				// One chunk only; the newline (if any) is emitted next,
-				// and the search restarts after it.
+				// One chunk only; the newline (if any) is emitted next, and the search restarts
+				// after it.
 				static_chunk(&mut out, &mut pos, bytes.len());
 			},
 			Some(m) if m.start == pos => {
@@ -239,8 +239,8 @@ fn reference_tokens_of(spec: &ParsingSpec, input: &str) -> Vec<String> {
 	out
 }
 
-/// The split engine (delimiter/first-byte scans + per-DFA single-threaded `execute`)
-/// must produce the same token stream as the combined-DFA reference.
+/// The split engine (delimiter/first-byte scans + per-DFA single-threaded `execute`) must produce
+/// the same token stream as the combined-DFA reference.
 #[test]
 fn split_engine_differential() {
 	const SPECS: &[&str] = &[
@@ -248,18 +248,18 @@ fn split_engine_differential() {
 		"word: \"^[a-z]+$\"\nhash: \"@[0-9a-f]+\"",
 		// Anchored and unanchored rules competing for the same positions.
 		"a: \"^[0-9]+$\"\nb: \"[0-9]+\"\nc: \"^x[0-9]*$\"",
-		// The unanchored first-byte set is dense/inexact:
-		// the spec falls back to the combined-DFA engine, so both sides agree trivially.
+		// The unanchored first-byte set is dense/inexact: the spec falls back to the combined-DFA
+		// engine, so both sides agree trivially.
 		"a: \"^foo$\"\nb: \"[^ ab0-9].\"",
 		// A rule spanning a newline (first byte `a`), plus an anchored rule.
 		"t: \"a(\\nbc)+d\"\nn: \"^[0-9]+$\"",
 		// Non-ASCII first bytes and lookbehinds.
 		"e: \"\u{e9}\u{e9}\"\nu: \"^\u{4e16}$\"",
-		// A non-ASCII unanchored rule next to a wide ASCII one:
-		// only exact with an exact `initial_bytes` (27 bytes, not 78).
+		// A non-ASCII unanchored rule next to a wide ASCII one: only exact with an exact
+		// `initial_bytes` (27 bytes, not 78).
 		"x: \"[a-z]+\"\ne: \"\u{e9}+\"\nz: \"^[0-9]+$\"",
-		// Non-delimiters sharing the lead byte of a non-ASCII delimiter (`\u{3001}`),
-		// and an inexact `scan` (delimiters spanning more than 8 high nibbles).
+		// Non-delimiters sharing the lead byte of a non-ASCII delimiter (`\u{3001}`), and an
+		// inexact `scan` (delimiters spanning more than 8 high nibbles).
 		INEXACT_SCAN,
 		// As above, with rules that can match at false-positive hits.
 		"delimiters: \" \\t\\n:@[`{\\u{e9}\\u{3000}\"\nh: \"#[0-9]+\"\nn: \"^[0-9\\u{03}]+$\"\nm: \"^\\u{9577}+\"",
@@ -295,14 +295,13 @@ fn split_engine_differential() {
 	}
 }
 
-/// Delimiters spanning more than 8 high nibbles (`0`, `2`-`7`, `C`, `E`),
-/// so [`ParsingSpec::scan`] is not exact; with one sparse unanchored rule (`#...`),
-/// so the split engine is used.
+/// Delimiters spanning more than 8 high nibbles (`0`, `2`-`7`, `C`, `E`), so [`ParsingSpec::scan`]
+/// is not exact; with one sparse unanchored rule (`#...`), so the split engine is used.
 const INEXACT_SCAN: &str =
 	"delimiters: \" \\t\\n:@[`{\\u{e9}\\u{3000}\"\nh: \"#[0-9]+\"\nn: \"^[0-9]+$\"";
 
-/// Scan hits that are neither delimiters nor first bytes of an unanchored rule
-/// are skipped, not probed as such (this used to fail a `debug_assert!`):
+/// Scan hits that are neither delimiters nor first bytes of an unanchored rule are skipped, not
+/// probed as such (this used to fail a `debug_assert!`):
 ///
 /// - `\u{3001}` shares its lead byte `E3` with the delimiter `\u{3000}`;
 /// - `\u{3}` and `\u{9577}` (lead byte `E9`) are only hits because `scan` is not exact.
@@ -326,6 +325,8 @@ fn false_positive_scan_hits() {
 	// `\u{9577}` is not a delimiter, so `^[0-9]+$` cannot match right after it.
 	assert_eq!(
 		tokens_of(&spec, "\u{9577} 1 \u{9577}2#4"),
-		vec!["S(\\u{9577} )", "V(n:1)", "S( \\u{9577}2)", "V(h:#4)", "END"]
+		vec![
+			"S(\\u{9577} )", "V(n:1)", "S( \\u{9577}2)", "V(h:#4)", "END"
+		]
 	);
 }

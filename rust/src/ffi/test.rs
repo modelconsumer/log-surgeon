@@ -6,8 +6,8 @@ fn sync_elements_are_send_and_sync() {
 	require_send_sync::<CArray<'static, u8>>();
 }
 
-/// C++ default-constructed `string_view` and `span` values can carry null data pointers.
-/// Simulate those foreign values directly; safe Rust constructors cannot create them.
+/// C++ default-constructed `string_view` and `span` values can carry null data pointers. Simulate
+/// those foreign values directly; safe Rust constructors cannot create them.
 #[test]
 fn empty_foreign_arrays_accept_null_pointers() {
 	let array: CArray<'static, u32> = CArray {

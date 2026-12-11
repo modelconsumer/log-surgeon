@@ -58,10 +58,10 @@ impl SearchString {
 	///
 	/// `*` and `\` are the only metacharacters; `\*` and `\\` write them literally.
 	///
-	/// The result is canonical: adjacent wildcards are collapsed, since `**` says exactly what
-	/// `*` does. Everything downstream relies on this -- anchoring is read off the first and
-	/// last symbol, and a wildcard is a symbol like any other that the automata consume --
-	/// so it is established once, here, rather than at every entry point.
+	/// The result is canonical: adjacent wildcards are collapsed, since `**` says exactly what `*`
+	/// does. Everything downstream relies on this -- anchoring is read off the first and last
+	/// symbol, and a wildcard is a symbol like any other that the automata consume -- so it is
+	/// established once, here, rather than at every entry point.
 	pub fn parse(input: &str) -> Result<Self, SearchStringError<'_>> {
 		let mut symbols: Vec<SymbolicChar> = Vec::new();
 		let mut last_was_escape: bool = false;
@@ -99,16 +99,14 @@ impl SearchString {
 
 	/// Whether a match must begin at the start of the message.
 	///
-	/// Anchoring is one uniform rule, read off both ends the same way:
-	/// a query is anchored at a boundary exactly when it does not have a wildcard there.
-	/// So `foo*` is anchored at the start, `*foo` at the end,
-	/// `foo` at both (an exact match), and `*foo*` at neither.
-	/// The empty query is anchored at both, and matches only an empty message.
+	/// Anchoring is one uniform rule, read off both ends the same way: a query is anchored at a
+	/// boundary exactly when it does not have a wildcard there. So `foo*` is anchored at the start,
+	/// `*foo` at the end, `foo` at both (an exact match), and `*foo*` at neither. The empty query
+	/// is anchored at both, and matches only an empty message.
 	///
-	/// Nothing is derived from this beyond the predicate itself:
-	/// a wildcard is a symbol the automata consume like any other,
-	/// so every match runs from the start of the message to its end,
-	/// and "unanchored" just means a `*` is there to absorb the slack.
+	/// Nothing is derived from this beyond the predicate itself: a wildcard is a symbol the
+	/// automata consume like any other, so every match runs from the start of the message to its
+	/// end, and "unanchored" just means a `*` is there to absorb the slack.
 	#[must_use]
 	pub fn anchored_start(&self) -> bool {
 		!self.symbols.first().is_some_and(SymbolicChar::is_wildcard)

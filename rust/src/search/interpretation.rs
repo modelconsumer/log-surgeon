@@ -1,6 +1,6 @@
-//! Search results: an [`Interpretation`] is a sequence of [`LeafQuery`]s, one per shape part
-//! or capture, plus the rules for rendering a tail ([`Tail`]) and for dropping
-//! interpretations another covers ([`LeafQuery::covers`]).
+//! Search results: an [`Interpretation`] is a sequence of [`LeafQuery`]s, one per shape part or
+//! capture, plus the rules for rendering a tail ([`Tail`]) and for dropping interpretations another
+//! covers ([`LeafQuery::covers`]).
 
 use std::sync::Arc;
 
@@ -66,10 +66,9 @@ impl PartialEq for LeafQuery {
 
 /// What the parts after the last rendered one consist of.
 ///
-/// An unanchored query's trailing wildcard absorbs them,
-/// but the *rendering* still depends on what they are:
-/// static text must be reported (as a `'*'` on the preceding static sub-query,
-/// or one of its own), while variables are unconstrained captures, which are omitted.
+/// An unanchored query's trailing wildcard absorbs them, but the *rendering* still depends on what
+/// they are: static text must be reported (as a `'*'` on the preceding static sub-query, or one of
+/// its own), while variables are unconstrained captures, which are omitted.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Tail {
 	/// Nothing follows.
@@ -108,15 +107,14 @@ impl Tail {
 		std::cmp::max(self, other)
 	}
 
-	/// Accounts for `tail` in a rendered interpretation covering parts up to it,
-	/// for an unanchored query. One rule, shared by composition and the engine:
+	/// Accounts for `tail` in a rendered interpretation covering parts up to it, for an unanchored
+	/// query. One rule, shared by composition and the engine:
 	///
 	/// - nothing rendered at all -> the whole query was unconstrained: a single `'*'`;
-	/// - the last sub-query is static -> it must permit *some*thing after it,
-	///   whenever anything follows (its bare text would assert the message ends there);
-	/// - the last sub-query is a capture -> a `'*'` sub-query is added,
-	///   but only to stand for dropped *static text*;
-	///   dropped variables are unconstrained captures, which are omitted.
+	/// - the last sub-query is static -> it must permit *some*thing after it, whenever anything
+	///     follows (its bare text would assert the message ends there);
+	/// - the last sub-query is a capture -> a `'*'` sub-query is added, but only to stand for
+	///     dropped *static text*; dropped variables are unconstrained captures, which are omitted.
 	pub(crate) fn finish_unanchored(self, leaf_queries: &mut Vec<LeafQuery>) {
 		if leaf_queries.is_empty() {
 			leaf_queries.push(LeafQuery::new_static_text(vec![SymbolicChar::GlobStar]));
@@ -134,11 +132,11 @@ impl Tail {
 }
 
 impl Interpretation {
-	/// Whether every sub-query of `self` covers the corresponding one of `other`,
-	/// so `other` describes nothing `self` does not already describe.
+	/// Whether every sub-query of `self` covers the corresponding one of `other`, so `other`
+	/// describes nothing `self` does not already describe.
 	///
-	/// Positional, so it presumes both decompose the shape the same way;
-	/// a difference in length means they are different decompositions and neither covers the other.
+	/// Positional, so it presumes both decompose the shape the same way; a difference in length
+	/// means they are different decompositions and neither covers the other.
 	pub(super) fn covers(&self, other: &Self) -> bool {
 		(self.leaf_queries.len() == other.leaf_queries.len())
 			&& std::iter::zip(self.leaf_queries.iter(), other.leaf_queries.iter())
@@ -147,12 +145,12 @@ impl Interpretation {
 
 	/// Drops interpretations that another already covers.
 	///
-	/// [`LeafQuery::covers`] is exact glob containment,
-	/// so the result is a minimal antichain up to interpretations with equal languages.
+	/// [`LeafQuery::covers`] is exact glob containment, so the result is a minimal antichain up to
+	/// interpretations with equal languages.
 	///
-	/// Exact duplicates are removed first (by sorting, so callers need not).
-	/// Order is not preserved: nothing downstream depends on it,
-	/// and not preserving it keeps this a single pass over each candidate.
+	/// Exact duplicates are removed first (by sorting, so callers need not). Order is not
+	/// preserved: nothing downstream depends on it, and not preserving it keeps this a single pass
+	/// over each candidate.
 	pub(super) fn dedup_covered_interpretations(interpretations: &mut Vec<Self>) {
 		interpretations.sort();
 		interpretations.dedup();
@@ -189,10 +187,10 @@ impl Interpretation {
 				last_was_static_text = false;
 			}
 
-			// No value carries adjacent wildcards: `**` says exactly what `*` does,
-			// so the canonical output never has it. Nothing depends on this for correctness
-			// any more ([`LeafQuery::covers`] is exact containment, `**` included);
-			// it is asserted to keep every producer emitting one canonical form.
+			// No value carries adjacent wildcards: `**` says exactly what `*` does, so the
+			// canonical output never has it. Nothing depends on this for correctness any more
+			// ([`LeafQuery::covers`] is exact containment, `**` included); it is asserted to keep
+			// every producer emitting one canonical form.
 			assert!(
 				!query
 					.symbolic_value
@@ -231,8 +229,8 @@ impl LeafQuery {
 
 	/// One sub-query per path component, in order.
 	///
-	/// A path has no components when the intersection accepts only the empty string,
-	/// which is the empty log shape's only message; that yields no sub-queries.
+	/// A path has no components when the intersection accepts only the empty string, which is the
+	/// empty log shape's only message; that yields no sub-queries.
 	pub(super) fn from_path(path: &Path) -> Vec<Self> {
 		Vec::from_iter(path.components.iter().map(|token| match token {
 			PathComponent::Literal(contents) => Self::new_static_text(contents.clone()),
@@ -246,12 +244,11 @@ impl LeafQuery {
 		self.fully_qualified_name.is_empty()
 	}
 
-	/// Whether `self` describes everything `other` does:
-	/// `true` iff every string matching `other`'s value also matches `self`'s,
-	/// and both name the same capture (or are both static text).
+	/// Whether `self` describes everything `other` does: `true` iff every string matching `other`'s
+	/// value also matches `self`'s, and both name the same capture (or are both static text).
 	///
-	/// This is exact glob containment; see [`glob_covers`].
-	/// It is therefore reflexive and transitive on any values.
+	/// This is exact glob containment; see [`glob_covers`]. It is therefore reflexive and
+	/// transitive on any values.
 	pub(super) fn covers(&self, other: &Self) -> bool {
 		if self.fully_qualified_name != other.fully_qualified_name {
 			return false;
@@ -261,10 +258,9 @@ impl LeafQuery {
 
 	/// Appends a trailing wildcard, unless the value already ends in one.
 	///
-	/// Used where a value sits at the point the query's trailing wildcard applies,
-	/// so it must permit anything after it.
-	/// An empty value is left alone: it means the part is pinned to producing nothing,
-	/// and padding it would claim the opposite.
+	/// Used where a value sits at the point the query's trailing wildcard applies, so it must
+	/// permit anything after it. An empty value is left alone: it means the part is pinned to
+	/// producing nothing, and padding it would claim the opposite.
 	fn append_wildcard(&mut self) {
 		if self.symbolic_value.is_empty()
 			|| self
@@ -279,9 +275,8 @@ impl LeafQuery {
 	}
 
 	pub(super) fn surround_with_wildcards(&mut self) {
-		// An empty value means the rule is pinned to producing nothing;
-		// padding it with wildcards would turn that into "anything",
-		// which is the opposite claim.
+		// An empty value means the rule is pinned to producing nothing; padding it with wildcards
+		// would turn that into "anything", which is the opposite claim.
 		if self.symbolic_value.is_empty() {
 			return;
 		}
@@ -295,16 +290,15 @@ impl LeafQuery {
 
 /// Whether every string matching the glob `other` also matches the glob `pattern`.
 ///
-/// For globs whose only wildcard is `*`, containment holds iff `pattern` matches the
-/// string made from `other` by replacing each `*` with a fresh symbol that no literal
-/// equals:
+/// For globs whose only wildcard is `*`, containment holds iff `pattern` matches the string made
+/// from `other` by replacing each `*` with a fresh symbol that no literal equals:
 ///
 /// - if containment holds, that string is itself in `other`'s language;
-/// - conversely, a literal never matches a fresh symbol, so each one is absorbed by
-///   some `*` of `pattern`, which could equally absorb any string in its place.
+/// - conversely, a literal never matches a fresh symbol, so each one is absorbed by some `*` of
+///     `pattern`, which could equally absorb any string in its place.
 ///
-/// So this is an ordinary glob match in which a `*` of `other` is a single token that
-/// only a `*` of `pattern` can consume. `O(n x m)` time, `O(m)` space.
+/// So this is an ordinary glob match in which a `*` of `other` is a single token that only a `*` of
+/// `pattern` can consume. `O(n x m)` time, `O(m)` space.
 fn glob_covers(pattern: &[SymbolicChar], other: &[SymbolicChar]) -> bool {
 	// `matches[j]`: whether `pattern[i..]` matches `other[j..]`, for the current `i`.
 	let mut matches: Vec<bool> = vec![false; other.len() + 1];
