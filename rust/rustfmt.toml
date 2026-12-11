@@ -5,7 +5,7 @@ style_edition = "2024"
 #error_on_line_overflow = true
 #error_on_unformatted = true
 
-hard_tabs = true
+hard_tabs = false
 newline_style = "Unix"
 max_width = 100
 

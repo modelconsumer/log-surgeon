@@ -14,9 +14,9 @@ use std::str::Utf8Error;
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct CArray<'lifetime, T> {
-	pointer: *const T,
-	length: usize,
-	_lifetime: PhantomData<&'lifetime [T]>,
+    pointer: *const T,
+    length: usize,
+    _lifetime: PhantomData<&'lifetime [T]>,
 }
 
 /// Rust is annoying about Send/Sync for pointers, even when it already **is** technically safe.
@@ -26,21 +26,21 @@ unsafe impl<T> Sync for CArray<'_, T> {}
 impl<T: Send + Eq> Eq for CArray<'_, T> {}
 
 impl<T: Send + Ord> Ord for CArray<'_, T> {
-	fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-		self.as_slice().cmp(other.as_slice())
-	}
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.as_slice().cmp(other.as_slice())
+    }
 }
 
 impl<T: Send + PartialEq> PartialEq for CArray<'_, T> {
-	fn eq(&self, other: &Self) -> bool {
-		self.as_slice().eq(other.as_slice())
-	}
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice().eq(other.as_slice())
+    }
 }
 
 impl<T: Send + PartialOrd> PartialOrd for CArray<'_, T> {
-	fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-		self.as_slice().partial_cmp(other.as_slice())
-	}
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        self.as_slice().partial_cmp(other.as_slice())
+    }
 }
 
 /// A C char/byte array. In C, signedness of `char` is not guaranteed (but on x86 systems often
@@ -51,9 +51,9 @@ pub type CCharArray<'lifetime> = CArray<'lifetime, c_char>;
 #[derive(Debug, Clone, Copy)]
 #[repr(C)]
 pub struct CUtf8<'lifetime> {
-	pointer: *const c_char,
-	length: usize,
-	_lifetime: PhantomData<&'lifetime [c_char]>,
+    pointer: *const c_char,
+    length: usize,
+    _lifetime: PhantomData<&'lifetime [c_char]>,
 }
 
 /// Rust is annoying about Send/Sync for pointers, even when it technically **is** safe.
@@ -63,37 +63,37 @@ unsafe impl Sync for CUtf8<'_> {}
 impl Eq for CUtf8<'_> {}
 
 impl Ord for CUtf8<'_> {
-	fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-		self.as_str().cmp(other.as_str())
-	}
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.as_str().cmp(other.as_str())
+    }
 }
 
 impl PartialEq for CUtf8<'_> {
-	fn eq(&self, other: &Self) -> bool {
-		self.cmp(other).is_eq()
-	}
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
 }
 
 impl PartialOrd for CUtf8<'_> {
-	fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-		Some(self.cmp(other))
-	}
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 /// Can't use `std::range::Range` because it's not `#[repr(C)]`.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 #[repr(C)]
 pub struct CRange<Idx> {
-	pub start: Idx,
-	pub end: Idx,
+    pub start: Idx,
+    pub end: Idx,
 }
 
 /// A pointer-length pair with unchecked/untied lifetime.
 #[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 #[repr(C)]
 pub struct UncheckedCArray<T> {
-	pub pointer: *const T,
-	pub length: usize,
+    pub pointer: *const T,
+    pub length: usize,
 }
 
 /// Rust is annoying about Send/Sync for pointers, even when it technically **is** safe.
@@ -101,134 +101,134 @@ unsafe impl<T> Send for UncheckedCArray<T> {}
 unsafe impl<T> Sync for UncheckedCArray<T> {}
 
 impl<'lifetime, T> CArray<'lifetime, T> {
-	/// A "dangling", empty array. As a Rust slice, the pointer must be non-null.
-	pub const fn dangling() -> Self {
-		Self {
-			pointer: NonNull::dangling().as_ptr(),
-			length: 0,
-			_lifetime: PhantomData,
-		}
-	}
+    /// A "dangling", empty array. As a Rust slice, the pointer must be non-null.
+    pub const fn dangling() -> Self {
+        Self {
+            pointer: NonNull::dangling().as_ptr(),
+            length: 0,
+            _lifetime: PhantomData,
+        }
+    }
 
-	pub fn from_slice(slice: &'lifetime [T]) -> Self {
-		Self {
-			pointer: slice.as_ptr(),
-			length: slice.len(),
-			_lifetime: PhantomData,
-		}
-	}
+    pub fn from_slice(slice: &'lifetime [T]) -> Self {
+        Self {
+            pointer: slice.as_ptr(),
+            length: slice.len(),
+            _lifetime: PhantomData,
+        }
+    }
 
-	pub fn as_slice(&self) -> &'lifetime [T]
-	where
-		T: Send,
-	{
-		// Foreign empty views commonly have a null data pointer, but Rust slices require a
-		// non-null, aligned pointer even when their length is zero.
-		if self.length == 0 {
-			return &[];
-		}
-		unsafe { std::slice::from_raw_parts(self.pointer, self.length) }
-	}
+    pub fn as_slice(&self) -> &'lifetime [T]
+    where
+        T: Send,
+    {
+        // Foreign empty views commonly have a null data pointer, but Rust slices require a
+        // non-null, aligned pointer even when their length is zero.
+        if self.length == 0 {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(self.pointer, self.length) }
+    }
 
-	pub fn len(&self) -> usize {
-		self.length
-	}
+    pub fn len(&self) -> usize {
+        self.length
+    }
 }
 
 impl<T: Send> std::ops::Deref for CArray<'_, T> {
-	type Target = [T];
+    type Target = [T];
 
-	fn deref(&self) -> &Self::Target {
-		self.as_slice()
-	}
+    fn deref(&self) -> &Self::Target {
+        self.as_slice()
+    }
 }
 
 impl<'lifetime> CCharArray<'lifetime> {
-	pub fn from_utf8(utf8: &'lifetime str) -> Self {
-		// `str::len` is indeed the byte length, as opposed to the number of unicode characters/code
-		// points, but let's be explicit.
-		Self {
-			pointer: utf8.as_bytes().as_ptr().cast::<c_char>(),
-			length: utf8.as_bytes().len(),
-			_lifetime: PhantomData,
-		}
-	}
+    pub fn from_utf8(utf8: &'lifetime str) -> Self {
+        // `str::len` is indeed the byte length, as opposed to the number of unicode characters/code
+        // points, but let's be explicit.
+        Self {
+            pointer: utf8.as_bytes().as_ptr().cast::<c_char>(),
+            length: utf8.as_bytes().len(),
+            _lifetime: PhantomData,
+        }
+    }
 
-	pub fn as_utf8(&self) -> Result<&'lifetime str, Utf8Error> {
-		str::from_utf8(self.as_bytes())
-	}
+    pub fn as_utf8(&self) -> Result<&'lifetime str, Utf8Error> {
+        str::from_utf8(self.as_bytes())
+    }
 
-	pub fn as_bytes(&self) -> &'lifetime [u8] {
-		// Going through `as_slice` also handles a foreign null pointer for an empty view.
-		let chars: &[c_char] = self.as_slice();
-		unsafe {
-			// SAFETY: `u8` and `c_char` (typically `i8`) are ABI compatible.
-			std::slice::from_raw_parts(chars.as_ptr().cast::<u8>(), chars.len())
-		}
-	}
+    pub fn as_bytes(&self) -> &'lifetime [u8] {
+        // Going through `as_slice` also handles a foreign null pointer for an empty view.
+        let chars: &[c_char] = self.as_slice();
+        unsafe {
+            // SAFETY: `u8` and `c_char` (typically `i8`) are ABI compatible.
+            std::slice::from_raw_parts(chars.as_ptr().cast::<u8>(), chars.len())
+        }
+    }
 }
 
 impl<T> UncheckedCArray<T> {
-	pub const EMPTY: Self = Self {
-		pointer: NonNull::dangling().as_ptr(),
-		length: 0,
-	};
+    pub const EMPTY: Self = Self {
+        pointer: NonNull::dangling().as_ptr(),
+        length: 0,
+    };
 }
 
 impl UncheckedCArray<c_char> {
-	pub fn new(s: &str) -> Self {
-		Self {
-			pointer: s.as_bytes().as_ptr().cast::<c_char>(),
-			length: s.as_bytes().len(),
-		}
-	}
+    pub fn new(s: &str) -> Self {
+        Self {
+            pointer: s.as_bytes().as_ptr().cast::<c_char>(),
+            length: s.as_bytes().len(),
+        }
+    }
 
-	pub unsafe fn as_str(&self) -> &str {
-		unsafe {
-			std::str::from_utf8_unchecked(std::slice::from_raw_parts(
-				self.pointer.cast::<u8>(),
-				self.length,
-			))
-		}
-	}
+    pub unsafe fn as_str(&self) -> &str {
+        unsafe {
+            std::str::from_utf8_unchecked(std::slice::from_raw_parts(
+                self.pointer.cast::<u8>(),
+                self.length,
+            ))
+        }
+    }
 }
 
 impl<'lifetime> CUtf8<'lifetime> {
-	/// See [`CArray::dangling`].
-	pub const EMPTY: Self = Self {
-		pointer: NonNull::dangling().as_ptr(),
-		length: 0,
-		_lifetime: PhantomData,
-	};
+    /// See [`CArray::dangling`].
+    pub const EMPTY: Self = Self {
+        pointer: NonNull::dangling().as_ptr(),
+        length: 0,
+        _lifetime: PhantomData,
+    };
 
-	pub fn new(s: &'lifetime str) -> Self {
-		Self {
-			pointer: s.as_bytes().as_ptr().cast::<c_char>(),
-			length: s.as_bytes().len(),
-			_lifetime: PhantomData,
-		}
-	}
+    pub fn new(s: &'lifetime str) -> Self {
+        Self {
+            pointer: s.as_bytes().as_ptr().cast::<c_char>(),
+            length: s.as_bytes().len(),
+            _lifetime: PhantomData,
+        }
+    }
 
-	pub fn as_str(&self) -> &str {
-		unsafe {
-			std::str::from_utf8_unchecked(std::slice::from_raw_parts(
-				self.pointer.cast::<u8>(),
-				self.length,
-			))
-		}
-	}
+    pub fn as_str(&self) -> &str {
+        unsafe {
+            std::str::from_utf8_unchecked(std::slice::from_raw_parts(
+                self.pointer.cast::<u8>(),
+                self.length,
+            ))
+        }
+    }
 }
 
 impl std::ops::Deref for CUtf8<'_> {
-	type Target = str;
+    type Target = str;
 
-	fn deref(&self) -> &Self::Target {
-		self.as_str()
-	}
+    fn deref(&self) -> &Self::Target {
+        self.as_str()
+    }
 }
 
 impl<Idx> CRange<Idx> {
-	pub const fn new(start: Idx, end: Idx) -> Self {
-		Self { start, end }
-	}
+    pub const fn new(start: Idx, end: Idx) -> Self {
+        Self { start, end }
+    }
 }

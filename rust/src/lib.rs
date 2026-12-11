@@ -44,20 +44,20 @@ pub mod python_interface;
 ///     <https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html>
 ///
 pub fn enable_tracing() {
-	use tracing_subscriber::filter::EnvFilter;
-	use tracing_subscriber::fmt::format::FmtSpan;
+    use tracing_subscriber::filter::EnvFilter;
+    use tracing_subscriber::fmt::format::FmtSpan;
 
-	// Note: [`tracing_subscriber::fmt::SubscriberBuilder::without_time`] disables _both_ timestamps
-	// per log message _and_ timing events/showing their duration. Call `.with_timer()` with an
-	// empty formatter to _just_ disable timestamps in each log.
-	tracing_subscriber::fmt()
-		.with_timer(())
-		.with_target(false)
-		.with_span_events(FmtSpan::CLOSE)
-		.with_file(true)
-		.with_line_number(true)
-		.with_env_filter(EnvFilter::from_env("LOG_SURGEON_LOG"))
-		.init()
+    // Note: [`tracing_subscriber::fmt::SubscriberBuilder::without_time`] disables _both_ timestamps
+    // per log message _and_ timing events/showing their duration. Call `.with_timer()` with an
+    // empty formatter to _just_ disable timestamps in each log.
+    tracing_subscriber::fmt()
+        .with_timer(())
+        .with_target(false)
+        .with_span_events(FmtSpan::CLOSE)
+        .with_file(true)
+        .with_line_number(true)
+        .with_env_filter(EnvFilter::from_env("LOG_SURGEON_LOG"))
+        .init()
 }
 
 /// The length of an array (`usize`) is at most `isize::MAX` (equivalently `usize::MAX / 2`):
@@ -75,8 +75,8 @@ const _LENGTH_AT_MOST_HALF_USIZE_MAX: () = ();
 /// We assume we're on at least a 32-bit platform for lossless `u32` <-> `usize` casts. The only
 /// "smaller" platforms rustc supports are 16-bits.
 const _USIZE_AT_LEAST_32_BITS: () = {
-	assert!(
-		usize::BITS >= u32::BITS,
-		"possibly lossy cast from `u32` to `usize`"
-	);
+    assert!(
+        usize::BITS >= u32::BITS,
+        "possibly lossy cast from `u32` to `usize`"
+    );
 };

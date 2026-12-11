@@ -1,17 +1,17 @@
 /// Crate-defined [`TryInto`] to get around Rust's forsaken orphan rules.
 pub trait LocalTryInto<T> {
-	type Error;
+    type Error;
 
-	fn try_into(self) -> Result<T, Self::Error>;
+    fn try_into(self) -> Result<T, Self::Error>;
 }
 
 impl<T, U> LocalTryInto<U> for T
 where
-	U: TryFrom<T>,
+    U: TryFrom<T>,
 {
-	type Error = U::Error;
+    type Error = U::Error;
 
-	fn try_into(self) -> Result<U, Self::Error> {
-		U::try_from(self)
-	}
+    fn try_into(self) -> Result<U, Self::Error> {
+        U::try_from(self)
+    }
 }

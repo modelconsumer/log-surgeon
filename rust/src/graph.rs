@@ -11,5 +11,5 @@ pub use tarjan_scc::TarjanVertex;
 pub struct DfsIndex(pub usize);
 
 impl DfsIndex {
-	pub const INVALID: Self = Self(usize::MAX);
+    pub const INVALID: Self = Self(usize::MAX);
 }

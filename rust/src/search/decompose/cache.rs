@@ -23,43 +23,43 @@ use crate::search::decompose::memo::Memo;
 /// [`crate::parser::Parser`]) shares the built models rather than rebuilding them.
 #[derive(Clone, Debug, Default)]
 pub struct ShapeModelCache {
-	models: Memo<Box<str>, Arc<ShapeModel>>,
+    models: Memo<Box<str>, Arc<ShapeModel>>,
 }
 
 impl ShapeModelCache {
-	/// An empty cache, as a `const` so [`crate::parsing_spec::BLANK`] can use it.
-	#[must_use]
-	pub const fn new() -> Self {
-		Self {
-			models: Memo::new(),
-		}
-	}
+    /// An empty cache, as a `const` so [`crate::parsing_spec::BLANK`] can use it.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            models: Memo::new(),
+        }
+    }
 
-	/// The model for `shape`, building and caching it on a miss.
-	///
-	/// # Panics
-	///
-	/// Panics if the shape is unsupported; see [`ShapeModel::new`].
-	#[must_use]
-	pub fn get(&self, spec: &ParsingSpec, shape: &str) -> Arc<ShapeModel> {
-		self.models
-			.get_or_insert_with(shape, || Arc::new(ShapeModel::new(spec, shape)))
-	}
+    /// The model for `shape`, building and caching it on a miss.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the shape is unsupported; see [`ShapeModel::new`].
+    #[must_use]
+    pub fn get(&self, spec: &ParsingSpec, shape: &str) -> Arc<ShapeModel> {
+        self.models
+            .get_or_insert_with(shape, || Arc::new(ShapeModel::new(spec, shape)))
+    }
 
-	/// The number of cached shapes.
-	#[must_use]
-	pub fn len(&self) -> usize {
-		self.models.len()
-	}
+    /// The number of cached shapes.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.models.len()
+    }
 
-	/// Whether nothing is cached yet.
-	#[must_use]
-	pub fn is_empty(&self) -> bool {
-		self.models.is_empty()
-	}
+    /// Whether nothing is cached yet.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.models.is_empty()
+    }
 
-	/// Drops every cached model.
-	pub fn clear(&self) {
-		self.models.clear();
-	}
+    /// Drops every cached model.
+    pub fn clear(&self) {
+        self.models.clear();
+    }
 }
