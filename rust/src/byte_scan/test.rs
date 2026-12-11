@@ -1,13 +1,5 @@
 use super::*;
 
-const fn xorshift(state: u64) -> u64 {
-    let mut x: u64 = state;
-    x ^= x << 13;
-    x ^= x >> 7;
-    x ^= x << 17;
-    x
-}
-
 /// A simple xorshift64 stream (skipping zero).
 struct Rng {
     state: u64,
@@ -30,6 +22,14 @@ impl Rng {
     fn next_below(&mut self, bound: usize) -> usize {
         (self.next() % (bound as u64)) as usize
     }
+}
+
+const fn xorshift(state: u64) -> u64 {
+    let mut x: u64 = state;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    x
 }
 
 /// Reference: first position whose byte is `values` contains.

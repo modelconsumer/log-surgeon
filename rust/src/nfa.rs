@@ -26,60 +26,6 @@ pub struct Tnfa {
     tags: BTreeSet<CaptureTag>,
 }
 
-#[derive(Debug, Clone)]
-pub struct NfaState {
-    /// ID and also an index into an [`Nfa`]'s list of states.
-    pub idx: NfaIdx,
-    pub transitions: Transitions,
-    /// If this is an accepting state: the rule it accepts for, and the encoding (if any) of the
-    /// matched lexeme.
-    pub maybe_accepting_data: Option<(RuleIdx, Option<EncodingIdx>)>,
-    /// Not strictly needed, but useful for debugging (including DOT output).
-    ///
-    /// Note 2026-09-16 (0d98b9b9a09fa072fc676a069e55a3a07bdf5c74): No major performance impact of
-    /// formatting all the detailed state names.
-    pub name: Cow<'static, str>,
-}
-
-/// Newtype wrapper around a `usize` index.
-#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct NfaIdx(usize);
-
-/// By construction, an NFA state has homogenous transitions of one of these kinds.
-///
-/// Extra spontaneous transitions can be used to preserve this property, even if they aren't
-/// otherwise necessary.
-///
-/// Furthermore, the predecessor states of an NFA state should, by construction, also have the same
-/// kind of transitions.
-///
-/// See [`crate::dfa::Kernel`] for the "use" of this invariant.
-#[derive(Debug, Clone)]
-pub enum Transitions {
-    /// Empty transitions should use this variant; see [`Tnfa::intersect`] for the reason.
-    Interval(IntervalTree<u32, NfaIdx>),
-    /// Priority-ordered, untagged epsilon transitions.
-    Spontaneous(Vec<NfaIdx>),
-    /// A single tagged transition; by construction, tagged transitions are created on "fresh"
-    /// states (with no existing transitions), and such states will not have other transitions.
-    Tagged {
-        tag: CaptureTag,
-        positive: bool,
-        target: NfaIdx,
-    },
-}
-
-#[derive(Debug, Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct CaptureTag {
-    /// The root rule this capture belongs to; a capture ID is local to its rule.
-    pub rule_idx: RuleIdx,
-    pub capture_id: u16,
-    pub maybe_encoding_idx: Option<EncodingIdx>,
-    /// "Open" before "close" in the derived ordering.
-    pub is_close: bool,
-}
-
 impl Tnfa {
     pub const BLANK: Self = Self {
         states: Vec::new(),
@@ -171,11 +117,31 @@ impl std::ops::IndexMut<NfaIdx> for Tnfa {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct NfaState {
+    /// ID and also an index into an [`Nfa`]'s list of states.
+    pub idx: NfaIdx,
+    pub transitions: Transitions,
+    /// If this is an accepting state: the rule it accepts for, and the encoding (if any) of the
+    /// matched lexeme.
+    pub maybe_accepting_data: Option<(RuleIdx, Option<EncodingIdx>)>,
+    /// Not strictly needed, but useful for debugging (including DOT output).
+    ///
+    /// Note 2026-09-16 (0d98b9b9a09fa072fc676a069e55a3a07bdf5c74): No major performance impact of
+    /// formatting all the detailed state names.
+    pub name: Cow<'static, str>,
+}
+
 impl NfaState {
     pub fn is_accepting(&self) -> bool {
         self.maybe_accepting_data.is_some()
     }
 }
+
+/// Newtype wrapper around a `usize` index.
+#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct NfaIdx(usize);
 
 impl NfaIdx {
     pub const BEGIN: NfaIdx = Self(0);
@@ -185,6 +151,30 @@ impl std::fmt::Display for NfaIdx {
     fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         fmt.write_fmt(format_args!("q{}", self.0))
     }
+}
+
+/// By construction, an NFA state has homogenous transitions of one of these kinds.
+///
+/// Extra spontaneous transitions can be used to preserve this property, even if they aren't
+/// otherwise necessary.
+///
+/// Furthermore, the predecessor states of an NFA state should, by construction, also have the same
+/// kind of transitions.
+///
+/// See [`crate::dfa::Kernel`] for the "use" of this invariant.
+#[derive(Debug, Clone)]
+pub enum Transitions {
+    /// Empty transitions should use this variant; see [`Tnfa::intersect`] for the reason.
+    Interval(IntervalTree<u32, NfaIdx>),
+    /// Priority-ordered, untagged epsilon transitions.
+    Spontaneous(Vec<NfaIdx>),
+    /// A single tagged transition; by construction, tagged transitions are created on "fresh"
+    /// states (with no existing transitions), and such states will not have other transitions.
+    Tagged {
+        tag: CaptureTag,
+        positive: bool,
+        target: NfaIdx,
+    },
 }
 
 impl Transitions {
@@ -221,4 +211,14 @@ impl Transitions {
         successors.dedup();
         Box::new(successors.into_iter())
     }
+}
+
+#[derive(Debug, Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct CaptureTag {
+    /// The root rule this capture belongs to; a capture ID is local to its rule.
+    pub rule_idx: RuleIdx,
+    pub capture_id: u16,
+    pub maybe_encoding_idx: Option<EncodingIdx>,
+    /// "Open" before "close" in the derived ordering.
+    pub is_close: bool,
 }

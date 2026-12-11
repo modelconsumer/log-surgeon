@@ -12,24 +12,6 @@ pub struct Dominators {
     original_indices: Vec<usize>,
 }
 
-#[derive(Debug, Clone)]
-struct DominatorVertex {
-    #[allow(unused)]
-    index: usize,
-    predecessors: Vec<usize>,
-    dfs_index: DfsIndex,
-    semi_dominator: DfsIndex,
-    parent: usize,
-}
-
-#[derive(Debug)]
-struct Frame<I> {
-    index: usize,
-    successors: I,
-}
-
-const UNVISITED: usize = usize::MAX;
-
 impl Dominators {
     pub fn dominators<'a, T, F, I>(vertices: &'a [T], entry: usize, successors: F) -> Self
     where
@@ -206,4 +188,22 @@ impl Dominators {
             labels[v]
         }
     }
+}
+
+const UNVISITED: usize = usize::MAX;
+
+#[derive(Debug, Clone)]
+struct DominatorVertex {
+    #[allow(unused)]
+    index: usize,
+    predecessors: Vec<usize>,
+    dfs_index: DfsIndex,
+    semi_dominator: DfsIndex,
+    parent: usize,
+}
+
+#[derive(Debug)]
+struct Frame<I> {
+    index: usize,
+    successors: I,
 }

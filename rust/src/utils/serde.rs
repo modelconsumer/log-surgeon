@@ -14,9 +14,6 @@ use serde::ser::SerializeTuple;
 #[derive(Debug, Clone)]
 pub struct SerdeArray<T>(pub T);
 
-#[derive(Debug, Clone)]
-struct ArrayVisitor<T, const N: usize>(PhantomData<[T; N]>);
-
 impl<T, const N: usize> Serialize for SerdeArray<[T; N]>
 where
     T: Serialize,
@@ -46,6 +43,23 @@ where
     }
 }
 
+impl<T, const N: usize> std::ops::Deref for SerdeArray<[T; N]> {
+    type Target = [T; N];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<T, const N: usize> std::ops::DerefMut for SerdeArray<[T; N]> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+#[derive(Debug, Clone)]
+struct ArrayVisitor<T, const N: usize>(PhantomData<[T; N]>);
+
 impl<'de, T, const N: usize> Visitor<'de> for ArrayVisitor<T, N>
 where
     T: Deserialize<'de> + std::fmt::Debug,
@@ -70,19 +84,5 @@ where
             }
         }
         Ok(<[T; N]>::try_from(elements).unwrap())
-    }
-}
-
-impl<T, const N: usize> std::ops::Deref for SerdeArray<[T; N]> {
-    type Target = [T; N];
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl<T, const N: usize> std::ops::DerefMut for SerdeArray<[T; N]> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
     }
 }

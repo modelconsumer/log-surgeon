@@ -25,19 +25,6 @@ pub struct Lexer {
     pending: Option<LeftmostMatch>,
 }
 
-#[derive(Debug, Eq, PartialEq)]
-pub enum Token<'spec, 'input> {
-    Variable {
-        rule: &'spec RootRule,
-        maybe_encoding_idx: Option<EncodingIdx>,
-        lexeme: &'input str,
-        has_captures: bool,
-    },
-    Newline,
-    StaticText(&'input str),
-    EndOfInput,
-}
-
 impl Lexer {
     pub fn new(spec: Arc<ParsingSpec>) -> Self {
         let scratch: LeftmostScratch = spec.combined_dfa.leftmost_scratch();
@@ -307,4 +294,17 @@ impl Lexer {
             has_captures,
         }
     }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum Token<'spec, 'input> {
+    Variable {
+        rule: &'spec RootRule,
+        maybe_encoding_idx: Option<EncodingIdx>,
+        lexeme: &'input str,
+        has_captures: bool,
+    },
+    Newline,
+    StaticText(&'input str),
+    EndOfInput,
 }

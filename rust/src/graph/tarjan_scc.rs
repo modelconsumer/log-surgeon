@@ -26,25 +26,6 @@ pub struct TarjanSccs {
     original_indices: Vec<usize>,
 }
 
-#[derive(Debug, Clone)]
-pub struct TarjanVertex {
-    /// Order in which vertices are visited by the algorithm. Unvisited vertices are initialized
-    /// with `usize::MAX`, which is not a valid index.
-    pub encountered_at: DfsIndex,
-    /// Minimal `encountered_at` among vertices of the corresponding SCC.
-    pub low_link: DfsIndex,
-    /// SCC index (in [`TarjanSccs::sccs`]).
-    pub scc: usize,
-    /// Working data for the algorithm.
-    on_stack: bool,
-}
-
-#[derive(Debug)]
-struct Frame<I> {
-    index: usize,
-    successors: I,
-}
-
 impl TarjanSccs {
     /// Compute [`TarjanSccs`] data from a list of vertices; the data refers to the vertices by
     /// their original index in the input slice.
@@ -247,4 +228,23 @@ impl TarjanSccs {
             self.sccs.push(scc);
         }
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct TarjanVertex {
+    /// Order in which vertices are visited by the algorithm. Unvisited vertices are initialized
+    /// with `usize::MAX`, which is not a valid index.
+    pub encountered_at: DfsIndex,
+    /// Minimal `encountered_at` among vertices of the corresponding SCC.
+    pub low_link: DfsIndex,
+    /// SCC index (in [`TarjanSccs::sccs`]).
+    pub scc: usize,
+    /// Working data for the algorithm.
+    on_stack: bool,
+}
+
+#[derive(Debug)]
+struct Frame<I> {
+    index: usize,
+    successors: I,
 }

@@ -1,6 +1,11 @@
 use super::*;
 use crate::parsing_spec::ParsingSpec;
 
+/// Delimiters spanning more than 8 high nibbles (`0`, `2`-`7`, `C`, `E`), so [`ParsingSpec::scan`]
+/// is not exact; with one sparse unanchored rule (`#...`), so the split engine is used.
+const INEXACT_SCAN: &str =
+    "delimiters: \" \\t\\n:@[`{\\u{e9}\\u{3000}\"\nh: \"#[0-9]+\"\nn: \"^[0-9]+$\"";
+
 /// Compact rendering of the whole token stream, e.g. `V(int:12)` / `S(xy)` / `NL` / `END`.
 fn tokens_of(spec: &ParsingSpec, input: &str) -> Vec<String> {
     let spec: Arc<ParsingSpec> = Arc::new(spec.clone());
@@ -294,11 +299,6 @@ fn split_engine_differential() {
         }
     }
 }
-
-/// Delimiters spanning more than 8 high nibbles (`0`, `2`-`7`, `C`, `E`), so [`ParsingSpec::scan`]
-/// is not exact; with one sparse unanchored rule (`#...`), so the split engine is used.
-const INEXACT_SCAN: &str =
-    "delimiters: \" \\t\\n:@[`{\\u{e9}\\u{3000}\"\nh: \"#[0-9]+\"\nn: \"^[0-9]+$\"";
 
 /// Scan hits that are neither delimiters nor first bytes of an unanchored rule are skipped, not
 /// probed as such (this used to fail a `debug_assert!`):

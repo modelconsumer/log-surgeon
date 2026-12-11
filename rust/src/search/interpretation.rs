@@ -14,123 +14,6 @@ pub struct Interpretation {
     pub leaf_queries: Vec<LeafQuery>,
 }
 
-impl std::fmt::Debug for Interpretation {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.leaf_queries
-            .iter()
-            .fold(&mut fmt.debug_list(), |list, query| list.entry(query))
-            .finish()
-    }
-}
-
-#[derive(Clone)]
-pub struct LeafQuery {
-    pub fully_qualified_name: Arc<str>,
-    pub symbolic_value: Vec<SymbolicChar>,
-    pub string_value: String,
-}
-
-impl std::fmt::Debug for LeafQuery {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if !self.is_static_text() {
-            fmt.write_fmt(format_args!(
-                "(?<{}>{:?})",
-                self.fully_qualified_name, self.string_value,
-            ))
-        } else {
-            fmt.write_str(&self.string_value)
-        }
-    }
-}
-
-impl Eq for LeafQuery {}
-
-impl Ord for LeafQuery {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        (&self.fully_qualified_name, &self.symbolic_value)
-            .cmp(&(&other.fully_qualified_name, &other.symbolic_value))
-    }
-}
-
-impl PartialOrd for LeafQuery {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl PartialEq for LeafQuery {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other).is_eq()
-    }
-}
-
-/// What the parts after the last rendered one consist of.
-///
-/// An unanchored query's trailing wildcard absorbs them, but the *rendering* still depends on what
-/// they are: static text must be reported (as a `'*'` on the preceding static sub-query, or one of
-/// its own), while variables are unconstrained captures, which are omitted.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) enum Tail {
-    /// Nothing follows.
-    Empty,
-    /// Only rule references follow.
-    OnlyVariables,
-    /// Some static text follows.
-    HasStatic,
-}
-
-impl Tail {
-    /// Classifies `parts`, a slice of everything after the last rendered part.
-    pub(crate) fn of_parts(parts: &[ShapePart]) -> Self {
-        if parts.is_empty() {
-            Self::Empty
-        } else if parts.iter().all(ShapePart::is_variable) {
-            Self::OnlyVariables
-        } else {
-            Self::HasStatic
-        }
-    }
-
-    /// Classifies a suffix of *rendered* sub-queries, the ones the engine's path dropped.
-    pub(super) fn of_leaves(leaf_queries: &[LeafQuery]) -> Self {
-        if leaf_queries.is_empty() {
-            Self::Empty
-        } else if leaf_queries.iter().any(LeafQuery::is_static_text) {
-            Self::HasStatic
-        } else {
-            Self::OnlyVariables
-        }
-    }
-
-    /// Combines two tails over disjoint regions: static text in either dominates.
-    pub(super) fn or(self, other: Self) -> Self {
-        std::cmp::max(self, other)
-    }
-
-    /// Accounts for `tail` in a rendered interpretation covering parts up to it, for an unanchored
-    /// query. One rule, shared by composition and the engine:
-    ///
-    /// - nothing rendered at all -> the whole query was unconstrained: a single `'*'`;
-    /// - the last sub-query is static -> it must permit *some*thing after it, whenever anything
-    ///     follows (its bare text would assert the message ends there);
-    /// - the last sub-query is a capture -> a `'*'` sub-query is added, but only to stand for
-    ///     dropped *static text*; dropped variables are unconstrained captures, which are omitted.
-    pub(crate) fn finish_unanchored(self, leaf_queries: &mut Vec<LeafQuery>) {
-        if leaf_queries.is_empty() {
-            leaf_queries.push(LeafQuery::new_static_text(vec![SymbolicChar::GlobStar]));
-            return;
-        }
-        let last: &mut LeafQuery = leaf_queries.last_mut().expect("non-empty");
-        if last.is_static_text() {
-            if Self::Empty != self {
-                last.append_wildcard();
-            }
-        } else if Self::HasStatic == self {
-            leaf_queries.push(LeafQuery::new_static_text(vec![SymbolicChar::GlobStar]));
-        }
-    }
-}
-
 impl Interpretation {
     /// Whether every sub-query of `self` covers the corresponding one of `other`, so `other`
     /// describes nothing `self` does not already describe.
@@ -203,7 +86,27 @@ impl Interpretation {
     }
 }
 
+impl std::fmt::Debug for Interpretation {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.leaf_queries
+            .iter()
+            .fold(&mut fmt.debug_list(), |list, query| list.entry(query))
+            .finish()
+    }
+}
+
+#[derive(Clone)]
+pub struct LeafQuery {
+    pub fully_qualified_name: Arc<str>,
+    pub symbolic_value: Vec<SymbolicChar>,
+    pub string_value: String,
+}
+
 impl LeafQuery {
+    pub fn is_static_text(&self) -> bool {
+        self.fully_qualified_name.is_empty()
+    }
+
     pub(crate) fn new_static_text(symbolic_value: Vec<SymbolicChar>) -> Self {
         // `Arc::default()` special-cases ZSTs; no allocation needed.
         Self::new(Arc::<str>::default(), symbolic_value)
@@ -215,16 +118,6 @@ impl LeafQuery {
     ) -> Self {
         assert!(!fully_qualified_name.is_empty());
         Self::new(fully_qualified_name, symbolic_value)
-    }
-
-    fn new(fully_qualified_name: Arc<str>, symbolic_value: Vec<SymbolicChar>) -> Self {
-        let string_value: String =
-            String::from_iter(symbolic_value.iter().map(SymbolicChar::to_string));
-        Self {
-            fully_qualified_name,
-            symbolic_value,
-            string_value,
-        }
     }
 
     /// One sub-query per path component, in order.
@@ -240,10 +133,6 @@ impl LeafQuery {
         }))
     }
 
-    pub fn is_static_text(&self) -> bool {
-        self.fully_qualified_name.is_empty()
-    }
-
     /// Whether `self` describes everything `other` does: `true` iff every string matching `other`'s
     /// value also matches `self`'s, and both name the same capture (or are both static text).
     ///
@@ -254,6 +143,29 @@ impl LeafQuery {
             return false;
         }
         glob_covers(&self.symbolic_value, &other.symbolic_value)
+    }
+
+    pub(super) fn surround_with_wildcards(&mut self) {
+        // An empty value means the rule is pinned to producing nothing; padding it with wildcards
+        // would turn that into "anything", which is the opposite claim.
+        if self.symbolic_value.is_empty() {
+            return;
+        }
+        if *self.symbolic_value.first().expect("non-empty") != SymbolicChar::GlobStar {
+            self.symbolic_value.insert(0, SymbolicChar::GlobStar);
+            self.string_value.insert(0, '*');
+        }
+        self.append_wildcard();
+    }
+
+    fn new(fully_qualified_name: Arc<str>, symbolic_value: Vec<SymbolicChar>) -> Self {
+        let string_value: String =
+            String::from_iter(symbolic_value.iter().map(SymbolicChar::to_string));
+        Self {
+            fully_qualified_name,
+            symbolic_value,
+            string_value,
+        }
     }
 
     /// Appends a trailing wildcard, unless the value already ends in one.
@@ -273,18 +185,106 @@ impl LeafQuery {
         self.symbolic_value.push(SymbolicChar::GlobStar);
         self.string_value.push('*');
     }
+}
 
-    pub(super) fn surround_with_wildcards(&mut self) {
-        // An empty value means the rule is pinned to producing nothing; padding it with wildcards
-        // would turn that into "anything", which is the opposite claim.
-        if self.symbolic_value.is_empty() {
+impl std::fmt::Debug for LeafQuery {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if !self.is_static_text() {
+            fmt.write_fmt(format_args!(
+                "(?<{}>{:?})",
+                self.fully_qualified_name, self.string_value,
+            ))
+        } else {
+            fmt.write_str(&self.string_value)
+        }
+    }
+}
+
+impl Eq for LeafQuery {}
+
+impl Ord for LeafQuery {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (&self.fully_qualified_name, &self.symbolic_value)
+            .cmp(&(&other.fully_qualified_name, &other.symbolic_value))
+    }
+}
+
+impl PartialOrd for LeafQuery {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for LeafQuery {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+/// What the parts after the last rendered one consist of.
+///
+/// An unanchored query's trailing wildcard absorbs them, but the *rendering* still depends on what
+/// they are: static text must be reported (as a `'*'` on the preceding static sub-query, or one of
+/// its own), while variables are unconstrained captures, which are omitted.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Tail {
+    /// Nothing follows.
+    Empty,
+    /// Only rule references follow.
+    OnlyVariables,
+    /// Some static text follows.
+    HasStatic,
+}
+
+impl Tail {
+    /// Classifies `parts`, a slice of everything after the last rendered part.
+    pub(crate) fn of_parts(parts: &[ShapePart]) -> Self {
+        if parts.is_empty() {
+            Self::Empty
+        } else if parts.iter().all(ShapePart::is_variable) {
+            Self::OnlyVariables
+        } else {
+            Self::HasStatic
+        }
+    }
+
+    /// Accounts for `tail` in a rendered interpretation covering parts up to it, for an unanchored
+    /// query. One rule, shared by composition and the engine:
+    ///
+    /// - nothing rendered at all -> the whole query was unconstrained: a single `'*'`;
+    /// - the last sub-query is static -> it must permit *some*thing after it, whenever anything
+    ///     follows (its bare text would assert the message ends there);
+    /// - the last sub-query is a capture -> a `'*'` sub-query is added, but only to stand for
+    ///     dropped *static text*; dropped variables are unconstrained captures, which are omitted.
+    pub(crate) fn finish_unanchored(self, leaf_queries: &mut Vec<LeafQuery>) {
+        if leaf_queries.is_empty() {
+            leaf_queries.push(LeafQuery::new_static_text(vec![SymbolicChar::GlobStar]));
             return;
         }
-        if *self.symbolic_value.first().expect("non-empty") != SymbolicChar::GlobStar {
-            self.symbolic_value.insert(0, SymbolicChar::GlobStar);
-            self.string_value.insert(0, '*');
+        let last: &mut LeafQuery = leaf_queries.last_mut().expect("non-empty");
+        if last.is_static_text() {
+            if Self::Empty != self {
+                last.append_wildcard();
+            }
+        } else if Self::HasStatic == self {
+            leaf_queries.push(LeafQuery::new_static_text(vec![SymbolicChar::GlobStar]));
         }
-        self.append_wildcard();
+    }
+
+    /// Classifies a suffix of *rendered* sub-queries, the ones the engine's path dropped.
+    pub(super) fn of_leaves(leaf_queries: &[LeafQuery]) -> Self {
+        if leaf_queries.is_empty() {
+            Self::Empty
+        } else if leaf_queries.iter().any(LeafQuery::is_static_text) {
+            Self::HasStatic
+        } else {
+            Self::OnlyVariables
+        }
+    }
+
+    /// Combines two tails over disjoint regions: static text in either dominates.
+    pub(super) fn or(self, other: Self) -> Self {
+        std::cmp::max(self, other)
     }
 }
 

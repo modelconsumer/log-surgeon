@@ -14,9 +14,6 @@ mod test;
 
 use wide::u8x16;
 
-/// The largest number of bytes compared individually in [`ByteSet::Eq`].
-const MAX_EQ_VALUES: usize = 4;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ByteSet {
     /// Matches nothing; a `const`-constructible default for statics.
@@ -152,3 +149,6 @@ impl ByteSet {
             .map(|pos| index + pos)
     }
 }
+
+/// The largest number of bytes compared individually in [`ByteSet::Eq`].
+const MAX_EQ_VALUES: usize = 4;

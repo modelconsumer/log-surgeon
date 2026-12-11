@@ -9,6 +9,12 @@ use crate::regex::Regex;
 #[repr(transparent)]
 pub struct EncodingIdx(NonZero<u16>);
 
+impl From<NonZero<u16>> for EncodingIdx {
+    fn from(encoding_idx: NonZero<u16>) -> Self {
+        Self(encoding_idx)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Encoding {
     pub idx: EncodingIdx,
@@ -32,12 +38,6 @@ impl PartialEq for Encoding {
     }
 }
 
-impl PartialOrd for Encoding {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
 impl From<EncodingIdx> for NonZero<u16> {
     fn from(encoding_idx: EncodingIdx) -> Self {
         encoding_idx.0
@@ -50,8 +50,8 @@ impl From<EncodingIdx> for u16 {
     }
 }
 
-impl From<NonZero<u16>> for EncodingIdx {
-    fn from(encoding_idx: NonZero<u16>) -> Self {
-        Self(encoding_idx)
+impl PartialOrd for Encoding {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
     }
 }

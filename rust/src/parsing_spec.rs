@@ -28,6 +28,23 @@ use crate::regex::RegexPlaceholderLookup;
 use crate::search::decompose::ShapeModelCache;
 use crate::utils::utf8::lead_byte_of;
 
+/// A blank [`ParsingSpec`], used for default values that require a `'static` spec reference.
+///
+/// A `static` rather than an associated `const` because the caches are interior-mutable, so a
+/// borrow of a `const` temporary (as in [`crate::log_event::LogEvent::BLANK`]) is not allowed.
+pub static BLANK: ParsingSpec = ParsingSpec {
+    rules: Vec::new(),
+    placeholders: BTreeMap::new(),
+    delimiters: String::new(),
+    encodings: Vec::new(),
+    combined_dfa: FlattenedDfa::BLANK,
+    has_unanchored_rules: false,
+    is_ascii_delimiter: [false; 0x80],
+    scan: ByteSet::Empty,
+    unanchored_scan: None,
+    shape_models: ShapeModelCache::new(),
+};
+
 #[derive(Debug, Clone)]
 pub struct ParsingSpecBuilder {
     rules_by_priority: BTreeMap<i32, Vec<(Arc<str>, AnchoredRegex)>>,
@@ -38,81 +55,6 @@ pub struct ParsingSpecBuilder {
     maybe_cached_dfa: Option<FlattenedDfa>,
 
     delimiters: String,
-}
-
-/// A `ParsingSpec` is conceptually a list of rules and a set of delimiter characters.
-///
-/// [`Rule`]s may be added with a specific integer priority; larger integer value means higher
-/// priority. Within a priority level, rules are prioritized by insertion order.
-///
-#[derive(Debug, Clone)]
-pub struct ParsingSpec {
-    pub rules: Vec<RootRule>,
-    pub placeholders: BTreeMap<String, Regex>,
-
-    pub delimiters: String,
-
-    pub encodings: Vec<Arc<Encoding>>,
-
-    /// DFA used for lexing/parsing: determine which root rule matched, without executing tags for
-    /// matching sub-rules. Should be constructed and executed with anchor/lookaround characters.
-    pub combined_dfa: FlattenedDfa,
-
-    /// Whether any rule lacks `^`.
-    pub has_unanchored_rules: bool,
-
-    /// Whether the byte is an ASCII delimiter (a delimiter character < 0x80).
-    pub is_ascii_delimiter: [bool; 0x80],
-
-    /// What the lexer scans for: ASCII delimiters, lead bytes of non-ASCII delimiters, and (when
-    /// exact, see [`unanchored_scan`]) the first bytes of unanchored rules.
-    ///
-    /// May match more than these (a lead byte shared with a non-delimiter, or [`ByteSet::is_exact`]
-    /// being false); the lexer re-checks every hit, so a false positive only costs a re-check.
-    ///
-    /// WARNING: it must never match a UTF-8 continuation byte (`0x80..=0xBF`), even falsely, so
-    /// that every hit is the start of a scalar (the lexer decodes and probes hits). This holds
-    /// because no member is a continuation byte, and a [`ByteSet`] only falsely matches bytes whose
-    /// high nibble some member has (`0x8`-`0xB` never do). Checked by a `debug_assert!` in
-    /// [`ParsingSpecBuilder::build`].
-    pub scan: ByteSet,
-    /// First-byte scan over the startable byte set of the *unanchored* rules (the post-lookbehind
-    /// states for a non-delimiter probe; see design B). `None` (run
-    /// [`FlattenedDfa::execute_leftmost`] over everything) when there are unanchored rules but
-    /// their set is inexact or too dense to be worthwhile.
-    pub unanchored_scan: Option<ByteSet>,
-
-    /// Prefilter models for log-shape search, built on demand and shared across [`Parser`]s created
-    /// from this spec.
-    ///
-    /// A spec is long-lived and typically searched repeatedly against the same set of shapes, so
-    /// this turns a per-query cost into a per-shape one. See [`ShapeModelCache`].
-    shape_models: ShapeModelCache,
-}
-
-impl Eq for ParsingSpec {}
-
-impl PartialEq for ParsingSpec {
-    fn eq(&self, other: &Self) -> bool {
-        (
-            &self.rules,
-            &self.delimiters,
-            &self.placeholders,
-            &self.encodings,
-        )
-            .eq(&(
-                &other.rules,
-                &other.delimiters,
-                &other.placeholders,
-                &other.encodings,
-            ))
-    }
-}
-
-#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
-pub enum LogShapeFragment {
-    Text(String),
-    Rule(String),
 }
 
 impl ParsingSpecBuilder {
@@ -389,24 +331,59 @@ impl RegexPlaceholderLookup for ParsingSpecBuilder {
     }
 }
 
-/// A blank [`ParsingSpec`], used for default values that require a `'static` spec reference.
+/// A `ParsingSpec` is conceptually a list of rules and a set of delimiter characters.
 ///
-/// A `static` rather than an associated `const` because the caches are interior-mutable, so a
-/// borrow of a `const` temporary (as in [`crate::log_event::LogEvent::BLANK`]) is not allowed.
-pub static BLANK: ParsingSpec = ParsingSpec {
-    rules: Vec::new(),
-    placeholders: BTreeMap::new(),
-    delimiters: String::new(),
-    encodings: Vec::new(),
-    combined_dfa: FlattenedDfa::BLANK,
-    has_unanchored_rules: false,
-    is_ascii_delimiter: [false; 0x80],
-    scan: ByteSet::Empty,
-    unanchored_scan: None,
-    shape_models: ShapeModelCache::new(),
-};
+/// [`Rule`]s may be added with a specific integer priority; larger integer value means higher
+/// priority. Within a priority level, rules are prioritized by insertion order.
+///
+#[derive(Debug, Clone)]
+pub struct ParsingSpec {
+    pub rules: Vec<RootRule>,
+    pub placeholders: BTreeMap<String, Regex>,
+
+    pub delimiters: String,
+
+    pub encodings: Vec<Arc<Encoding>>,
+
+    /// DFA used for lexing/parsing: determine which root rule matched, without executing tags for
+    /// matching sub-rules. Should be constructed and executed with anchor/lookaround characters.
+    pub combined_dfa: FlattenedDfa,
+
+    /// Whether any rule lacks `^`.
+    pub has_unanchored_rules: bool,
+
+    /// Whether the byte is an ASCII delimiter (a delimiter character < 0x80).
+    pub is_ascii_delimiter: [bool; 0x80],
+
+    /// What the lexer scans for: ASCII delimiters, lead bytes of non-ASCII delimiters, and (when
+    /// exact, see [`unanchored_scan`]) the first bytes of unanchored rules.
+    ///
+    /// May match more than these (a lead byte shared with a non-delimiter, or [`ByteSet::is_exact`]
+    /// being false); the lexer re-checks every hit, so a false positive only costs a re-check.
+    ///
+    /// WARNING: it must never match a UTF-8 continuation byte (`0x80..=0xBF`), even falsely, so
+    /// that every hit is the start of a scalar (the lexer decodes and probes hits). This holds
+    /// because no member is a continuation byte, and a [`ByteSet`] only falsely matches bytes whose
+    /// high nibble some member has (`0x8`-`0xB` never do). Checked by a `debug_assert!` in
+    /// [`ParsingSpecBuilder::build`].
+    pub scan: ByteSet,
+    /// First-byte scan over the startable byte set of the *unanchored* rules (the post-lookbehind
+    /// states for a non-delimiter probe; see design B). `None` (run
+    /// [`FlattenedDfa::execute_leftmost`] over everything) when there are unanchored rules but
+    /// their set is inexact or too dense to be worthwhile.
+    pub unanchored_scan: Option<ByteSet>,
+
+    /// Prefilter models for log-shape search, built on demand and shared across [`Parser`]s created
+    /// from this spec.
+    ///
+    /// A spec is long-lived and typically searched repeatedly against the same set of shapes, so
+    /// this turns a per-query cost into a per-shape one. See [`ShapeModelCache`].
+    shape_models: ShapeModelCache,
+}
 
 impl ParsingSpec {
+    pub const DEFAULT_DELIMITERS: &str = " \t\r\n:,!;%";
+
     /// The shape-model cache backing [`crate::search::SearchString::search_by_log_shapes`].
     pub fn shape_models(&self) -> &ShapeModelCache {
         &self.shape_models
@@ -419,8 +396,6 @@ impl ParsingSpec {
     pub fn create_parser(self: &Arc<Self>) -> Parser {
         Parser::new(self.clone())
     }
-
-    pub const DEFAULT_DELIMITERS: &str = " \t\r\n:,!;%";
 
     /// (Sub)rules with the exact fully qualified name match.
     pub fn rules_for_name(&self, name: &str) -> Vec<(&RuleInfo, &Regex)> {
@@ -568,14 +543,6 @@ impl ParsingSpec {
     }
 }
 
-impl std::ops::Index<RuleIdx> for ParsingSpec {
-    type Output = RootRule;
-
-    fn index(&self, idx: RuleIdx) -> &Self::Output {
-        &self.rules[usize::from(u16::from(idx)) - 1]
-    }
-}
-
 impl ParsingSpec {
     /// The root rule for `idx`, or `None` if `idx` is out of range (e.g. [`RuleIdx::NIL`], used for
     /// search/encoding automata).
@@ -592,10 +559,43 @@ impl ParsingSpec {
     }
 }
 
+impl Eq for ParsingSpec {}
+
+impl PartialEq for ParsingSpec {
+    fn eq(&self, other: &Self) -> bool {
+        (
+            &self.rules,
+            &self.delimiters,
+            &self.placeholders,
+            &self.encodings,
+        )
+            .eq(&(
+                &other.rules,
+                &other.delimiters,
+                &other.placeholders,
+                &other.encodings,
+            ))
+    }
+}
+
+impl std::ops::Index<RuleIdx> for ParsingSpec {
+    type Output = RootRule;
+
+    fn index(&self, idx: RuleIdx) -> &Self::Output {
+        &self.rules[usize::from(u16::from(idx)) - 1]
+    }
+}
+
 impl std::ops::Index<EncodingIdx> for ParsingSpec {
     type Output = Arc<Encoding>;
 
     fn index(&self, idx: EncodingIdx) -> &Self::Output {
         &self.encodings[usize::from(u16::from(idx) - 1)]
     }
+}
+
+#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
+pub enum LogShapeFragment {
+    Text(String),
+    Rule(String),
 }

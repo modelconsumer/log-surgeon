@@ -7,12 +7,6 @@ pub use pattern_parsing::RegexPlaceholderLookup;
 
 use crate::utils::Escaped;
 
-/// Meta-characters that must be escaped, aside from inside bracketed ranges.
-const SPECIAL_CHARACTERS: &str = r"\()[]{}*+?.|^$";
-
-/// Meta-characters that must be escaped inside bracketed ranges.
-const SPECIAL_CHARACTERS_IN_BRACKETED_RANGES: &str = r"\[]";
-
 #[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
 pub struct AnchoredRegex {
     pub anchor_before: bool,
@@ -22,6 +16,26 @@ pub struct AnchoredRegex {
     /// Metadata for each [`Regex::Capture`], indexed by [`Capture::id`]. The first entry (id `0`)
     /// is the implicit root capture of the entire regex.
     pub captures: Vec<CaptureInfo>,
+}
+
+impl AnchoredRegex {
+    /// The underlying expression, without the implicit root capture; see [`AnchoredRegex::regex`].
+    pub fn root_item(&self) -> &Regex {
+        match &self.regex {
+            Regex::Capture(capture) => &capture.item,
+            regex => regex,
+        }
+    }
+
+    /// The pattern of the underlying regex, without the implicit root capture; see
+    /// [`AnchoredRegex::regex`].
+    pub fn to_pattern(&self) -> String {
+        let pattern: String = self.root_item().to_pattern();
+        let anchor_before: &str = if self.anchor_before { "^" } else { "" };
+        let anchor_after: &str = if self.anchor_after { "$" } else { "" };
+
+        format!("{anchor_before}{pattern}{anchor_after}")
+    }
 }
 
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -56,183 +70,6 @@ pub enum Regex {
         name: Arc<str>,
         item: Box<Regex>,
     },
-}
-
-#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-pub struct Capture {
-    pub name: Arc<str>,
-    pub item: Box<Regex>,
-
-    /// ID statically assigned left-to-right (pre-order) based on the regex pattern. Indexes into
-    /// [`AnchoredRegex::captures`] (and, later, `RootRule::rule_info`).
-    pub id: u16,
-}
-
-impl Capture {
-    pub fn new(name: Arc<str>, item: Box<Regex>) -> Self {
-        Self { name, item, id: 0 }
-    }
-
-    pub fn is_a_root(&self) -> bool {
-        self.id == 0
-    }
-
-    /// Whether this capture contains no nested captures; see [`Regex::contains_capture`].
-    pub fn is_leaf(&self) -> bool {
-        !self.item.contains_capture()
-    }
-}
-
-/// Per-[`Capture`] metadata, computed once the whole pattern is known; see
-/// [`AnchoredRegex::captures`].
-#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
-pub struct CaptureInfo {
-    pub name: Arc<str>,
-    pub id: u16,
-    /// ID of the parent capture; `0` for the root capture (which is its own parent).
-    pub parent_id: u16,
-    /// Total number of nested captures (recursively/arbitrarily deep); `0` iff this is a "leaf"
-    /// capture.
-    pub descendants: u16,
-    /// Qualified name w.r.t captures including the leading dot; a top-level capture is ".a", a
-    /// second-level capture is ".a.b".
-    pub qualified_name: Arc<str>,
-}
-
-impl CaptureInfo {
-    pub fn is_root(&self) -> bool {
-        self.id == self.parent_id
-    }
-
-    pub fn is_leaf(&self) -> bool {
-        self.descendants == 0
-    }
-}
-
-impl std::fmt::Debug for Regex {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Display::fmt(&self.to_pattern().escape_default(), fmt)
-    }
-}
-
-// These fields are not currently explicitly used, but are relevant in the `Debug` implementation
-// and would be needed to provide better (more specific) error messages in the future.
-#[derive(Debug)]
-pub struct RegexError {
-    pub consumed: String,
-    pub remaining: String,
-    pub kind: RegexErrorKind,
-}
-
-/// Note: Most errors are parsing/syntax errors, but not all. Strictly speaking, we could separate
-/// them, but would probably be excessive right now.
-#[derive(Debug, Clone, Eq, PartialEq)]
-pub enum RegexErrorKind {
-    /// Expected a certain character, e.g. '<' after '?' in a capture.
-    ExpectedChar(char),
-    /// Missing the closing delimiter for the following pair.
-    ExpectedClose(char, char),
-    /// "General" error kind, e.g. an isolated repetition suffix operator (e.g. the pattern "*").
-    InvalidTerm,
-    /// Expected a literal character in a bracketed expression.
-    ExpectedLiteralInBracketedExpression,
-    /// An empty bracketed expression "[]"; not meaningful since it corresponds to an empty set of
-    /// characters. Note that "[^]" is allowed, being equivalent to the wildcard ".".
-    EmptyBrackets,
-    /// Bracket range `min > max` (semantic error).
-    InvalidBracketRange(char, char),
-    /// Invalid escape character.
-    InvalidEscape,
-    /// Invalid repetition bound; `min > max` or `max == 0` (semantic error, like
-    /// `InvalidBracketRange`).
-    InvalidRepetitionBound(u32, u32),
-    /// Too large of a repetition bound (~implementation detail/restriction; repetition bounds are
-    /// stored as `u32`).
-    NumberTooBig,
-    /// Expected decimal digits (for repetition bound) (syntax error).
-    ExpectedDecimalDigits,
-    /// Expected hex digits (for unicode escape) (syntax error).
-    ExpectedHexDigits,
-    /// Invalid code point in unicode escape (semantic error).
-    InvalidCodePoint(u32),
-    /// Invalid capture name; only letters, numbers, and underscores allowed.
-    InvalidCaptureName,
-    /// Too many captures (implementation detail/restriction).
-    TooManyCaptures,
-    /// An escape class (e.g. "\\d") was used as the start/end point of a bracket range.
-    EscapeClassInBracketRange,
-    /// An inverted escape class (e.g. "\\D") was used inside a bracketed expression.
-    InvertedEscapeClassInBrackets,
-    /// Used for parsing a non-special character (`negate == true`) and for parsing an escaped
-    /// special character (`negate == false`). This shouldn't actually bubble up publicly; it'll
-    /// either get consumed by/turned into `ExpectedLiteralInBracketedExpression` or `InvalidTerm`,
-    /// but exists because 1. it models "what's happening", and 2. it's useful for debugging.
-    ExpectedOneOf {
-        characters: &'static str,
-        negate: bool,
-    },
-    /// No definition for placeholder. TODO: this could be `Arc<str>`?
-    UndefinedPlaceholder(String),
-    /// A (sub)expression of a regex can match an empty string, which isn't meaningful for parsing.
-    /// See [`Regex::is_nullable`].
-    NullableExpression(Box<Regex>),
-    /// An error from nom; should be caught/never bubble up, but used to implement the trait
-    /// [`nom::error::ParseError`], and useful for debugging/failing gracefully.
-    Nom(NomErrorKind),
-}
-
-impl std::fmt::Display for Regex {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.to_pattern().escape_default().fmt(fmt)
-    }
-}
-
-impl From<AnchoredRegex> for String {
-    fn from(regex: AnchoredRegex) -> Self {
-        regex.to_pattern()
-    }
-}
-
-impl AnchoredRegex {
-    /// The underlying expression, without the implicit root capture; see [`AnchoredRegex::regex`].
-    pub fn root_item(&self) -> &Regex {
-        match &self.regex {
-            Regex::Capture(capture) => &capture.item,
-            regex => regex,
-        }
-    }
-
-    /// The pattern of the underlying regex, without the implicit root capture; see
-    /// [`AnchoredRegex::regex`].
-    pub fn to_pattern(&self) -> String {
-        let pattern: String = self.root_item().to_pattern();
-        let anchor_before: &str = if self.anchor_before { "^" } else { "" };
-        let anchor_after: &str = if self.anchor_after { "$" } else { "" };
-
-        format!("{anchor_before}{pattern}{anchor_after}")
-    }
-}
-
-impl TryFrom<&str> for Regex {
-    type Error = RegexError;
-
-    fn try_from(pattern: &str) -> Result<Self, Self::Error> {
-        Regex::from_pattern_with_placeholders(pattern, &mut ())
-    }
-}
-
-impl TryFrom<String> for Regex {
-    type Error = RegexError;
-
-    fn try_from(pattern: String) -> Result<Self, Self::Error> {
-        <Regex as TryFrom<&str>>::try_from(&pattern)
-    }
-}
-
-impl From<Regex> for String {
-    fn from(regex: Regex) -> Self {
-        regex.to_pattern()
-    }
 }
 
 impl Regex {
@@ -467,10 +304,173 @@ impl Regex {
     }
 }
 
+impl std::fmt::Debug for Regex {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.to_pattern().escape_default(), fmt)
+    }
+}
+
+impl std::fmt::Display for Regex {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.to_pattern().escape_default().fmt(fmt)
+    }
+}
+
+impl TryFrom<&str> for Regex {
+    type Error = RegexError;
+
+    fn try_from(pattern: &str) -> Result<Self, Self::Error> {
+        Regex::from_pattern_with_placeholders(pattern, &mut ())
+    }
+}
+
+impl TryFrom<String> for Regex {
+    type Error = RegexError;
+
+    fn try_from(pattern: String) -> Result<Self, Self::Error> {
+        <Regex as TryFrom<&str>>::try_from(&pattern)
+    }
+}
+
+#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub struct Capture {
+    pub name: Arc<str>,
+    pub item: Box<Regex>,
+
+    /// ID statically assigned left-to-right (pre-order) based on the regex pattern. Indexes into
+    /// [`AnchoredRegex::captures`] (and, later, `RootRule::rule_info`).
+    pub id: u16,
+}
+
+impl Capture {
+    pub fn new(name: Arc<str>, item: Box<Regex>) -> Self {
+        Self { name, item, id: 0 }
+    }
+
+    pub fn is_a_root(&self) -> bool {
+        self.id == 0
+    }
+
+    /// Whether this capture contains no nested captures; see [`Regex::contains_capture`].
+    pub fn is_leaf(&self) -> bool {
+        !self.item.contains_capture()
+    }
+}
+
+/// Per-[`Capture`] metadata, computed once the whole pattern is known; see
+/// [`AnchoredRegex::captures`].
+#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
+pub struct CaptureInfo {
+    pub name: Arc<str>,
+    pub id: u16,
+    /// ID of the parent capture; `0` for the root capture (which is its own parent).
+    pub parent_id: u16,
+    /// Total number of nested captures (recursively/arbitrarily deep); `0` iff this is a "leaf"
+    /// capture.
+    pub descendants: u16,
+    /// Qualified name w.r.t captures including the leading dot; a top-level capture is ".a", a
+    /// second-level capture is ".a.b".
+    pub qualified_name: Arc<str>,
+}
+
+impl From<AnchoredRegex> for String {
+    fn from(regex: AnchoredRegex) -> Self {
+        regex.to_pattern()
+    }
+}
+
+impl CaptureInfo {
+    pub fn is_root(&self) -> bool {
+        self.id == self.parent_id
+    }
+
+    pub fn is_leaf(&self) -> bool {
+        self.descendants == 0
+    }
+}
+
+// These fields are not currently explicitly used, but are relevant in the `Debug` implementation
+// and would be needed to provide better (more specific) error messages in the future.
+#[derive(Debug)]
+pub struct RegexError {
+    pub consumed: String,
+    pub remaining: String,
+    pub kind: RegexErrorKind,
+}
+
 impl std::fmt::Display for RegexError {
     fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         std::fmt::Debug::fmt(self, fmt)
     }
 }
 
+impl From<Regex> for String {
+    fn from(regex: Regex) -> Self {
+        regex.to_pattern()
+    }
+}
+
 impl std::error::Error for RegexError {}
+
+/// Note: Most errors are parsing/syntax errors, but not all. Strictly speaking, we could separate
+/// them, but would probably be excessive right now.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub enum RegexErrorKind {
+    /// Expected a certain character, e.g. '<' after '?' in a capture.
+    ExpectedChar(char),
+    /// Missing the closing delimiter for the following pair.
+    ExpectedClose(char, char),
+    /// "General" error kind, e.g. an isolated repetition suffix operator (e.g. the pattern "*").
+    InvalidTerm,
+    /// Expected a literal character in a bracketed expression.
+    ExpectedLiteralInBracketedExpression,
+    /// An empty bracketed expression "[]"; not meaningful since it corresponds to an empty set of
+    /// characters. Note that "[^]" is allowed, being equivalent to the wildcard ".".
+    EmptyBrackets,
+    /// Bracket range `min > max` (semantic error).
+    InvalidBracketRange(char, char),
+    /// Invalid escape character.
+    InvalidEscape,
+    /// Invalid repetition bound; `min > max` or `max == 0` (semantic error, like
+    /// `InvalidBracketRange`).
+    InvalidRepetitionBound(u32, u32),
+    /// Too large of a repetition bound (~implementation detail/restriction; repetition bounds are
+    /// stored as `u32`).
+    NumberTooBig,
+    /// Expected decimal digits (for repetition bound) (syntax error).
+    ExpectedDecimalDigits,
+    /// Expected hex digits (for unicode escape) (syntax error).
+    ExpectedHexDigits,
+    /// Invalid code point in unicode escape (semantic error).
+    InvalidCodePoint(u32),
+    /// Invalid capture name; only letters, numbers, and underscores allowed.
+    InvalidCaptureName,
+    /// Too many captures (implementation detail/restriction).
+    TooManyCaptures,
+    /// An escape class (e.g. "\\d") was used as the start/end point of a bracket range.
+    EscapeClassInBracketRange,
+    /// An inverted escape class (e.g. "\\D") was used inside a bracketed expression.
+    InvertedEscapeClassInBrackets,
+    /// Used for parsing a non-special character (`negate == true`) and for parsing an escaped
+    /// special character (`negate == false`). This shouldn't actually bubble up publicly; it'll
+    /// either get consumed by/turned into `ExpectedLiteralInBracketedExpression` or `InvalidTerm`,
+    /// but exists because 1. it models "what's happening", and 2. it's useful for debugging.
+    ExpectedOneOf {
+        characters: &'static str,
+        negate: bool,
+    },
+    /// No definition for placeholder. TODO: this could be `Arc<str>`?
+    UndefinedPlaceholder(String),
+    /// A (sub)expression of a regex can match an empty string, which isn't meaningful for parsing.
+    /// See [`Regex::is_nullable`].
+    NullableExpression(Box<Regex>),
+    /// An error from nom; should be caught/never bubble up, but used to implement the trait
+    /// [`nom::error::ParseError`], and useful for debugging/failing gracefully.
+    Nom(NomErrorKind),
+}
+
+/// Meta-characters that must be escaped, aside from inside bracketed ranges.
+const SPECIAL_CHARACTERS: &str = r"\()[]{}*+?.|^$";
+
+/// Meta-characters that must be escaped inside bracketed ranges.
+const SPECIAL_CHARACTERS_IN_BRACKETED_RANGES: &str = r"\[]";

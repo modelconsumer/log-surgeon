@@ -42,93 +42,6 @@ pub struct LogEvent<'parser> {
     pub leaf_indices: CArray<'parser, usize>,
 }
 
-/// `Match`es are exposed to FFI, so they need to be `#[repr(C)]`.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-#[repr(C)]
-pub struct Match {
-    pub rule_idx: RuleIdx,
-    /// Capture ID, local to the containing rule/variable/regex pattern; `None`/`0` for a root rule,
-    /// See [`RuleInfo`](crate::parsing_spec::RuleInfo).
-    pub sub_rule_id: Option<NonZero<u16>>,
-
-    /// Index of the parent in the full list of matches (including variables/root rules). For a
-    /// variable, the parent index equals its own index.
-    pub parent_index: usize,
-
-    /// Relative to the start of the log message.
-    pub range: CRange<usize>,
-
-    pub is_leaf: bool,
-
-    /// This should be `Option<EncodingIdx>`, but cbindgen doesn't translate it to `uint16_t`
-    /// properly.
-    ///
-    /// See:
-    /// - https://github.com/mozilla/cbindgen/issues/690
-    /// - https://github.com/mozilla/cbindgen/issues/326
-    /// - https://github.com/mozilla/cbindgen/pull/1029
-    pub encoding_idx: Option<NonZero<u16>>,
-
-    /// DANGEROUS fields exposed for FFI. But it's not dangerous if you don't look at it (in Rust).
-    /// Safe Rust code should refer to the fields above and the corresponding [`LogEvent`] as
-    /// necessary.
-    ///
-    /// Note: [`LogEvent`] can borrow from [`crate::parser::Parser`] since it's an "external" value,
-    /// but the [`Match`]es of a `LogEvent` live in a `Vec` inside `Parser`, so they can't safely
-    /// reference the `Parser` (be self-referential).
-    pub ffi_pointers: MatchFfiPointers,
-}
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-#[repr(C)]
-pub struct MatchFfiPointers {
-    pub parent: *const Match,
-    pub lexeme: UncheckedCArray<c_char>,
-    /// Name of _this_ (root or sub-) rule.
-    pub rule_name: UncheckedCArray<c_char>,
-    /// Fully-qualified name, including the root rule and all nested regex capture expressions.
-    pub fully_qualified_name: UncheckedCArray<c_char>,
-}
-
-/// Rust is annoying about Send/Sync for pointers, even when it technically **is** safe.
-unsafe impl Send for MatchFfiPointers {}
-unsafe impl Sync for MatchFfiPointers {}
-
-impl std::fmt::Debug for LogEvent<'_> {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut last_pos: usize = 0;
-        for mat in self.all_matches.iter() {
-            if !mat.is_leaf {
-                continue;
-            }
-            for ch in self.message[last_pos..mat.range.start].chars() {
-                if matches!(ch, '(' | ')') {
-                    fmt.write_str("\\")?;
-                }
-                std::fmt::Display::fmt(&ch.escape_default(), fmt)?;
-            }
-            fmt.write_str("(?<")?;
-            fmt.write_str(&self.spec[mat.rule_idx][mat.sub_rule_id].fully_qualified_name)?;
-            fmt.write_str(">")?;
-            for ch in self.message[mat.range.start..mat.range.end].chars() {
-                if matches!(ch, '(' | ')') {
-                    fmt.write_str("\\")?;
-                }
-                std::fmt::Display::fmt(&ch.escape_default(), fmt)?;
-            }
-            fmt.write_str(")")?;
-            last_pos = mat.range.end;
-        }
-        for ch in self.message[last_pos..].chars() {
-            if matches!(ch, '(' | ')') {
-                fmt.write_str("\\")?;
-            }
-            std::fmt::Display::fmt(&ch.escape_default(), fmt)?;
-        }
-        Ok(())
-    }
-}
-
 impl<'parser> LogEvent<'parser> {
     /// Blank `LogEvent`; default value required for C FFI.
     pub const BLANK: Self = Self {
@@ -170,16 +83,76 @@ impl<'parser> LogEvent<'parser> {
     }
 }
 
-impl std::fmt::Display for Match {
+impl std::fmt::Debug for LogEvent<'_> {
     fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        fmt.write_fmt(format_args!(
-            "Match(rule: {}, id: {}, range: {}..{})",
-            self.rule_idx,
-            self.sub_rule_id.map_or(0, NonZero::get),
-            self.range.start,
-            self.range.end,
-        ))
+        let mut last_pos: usize = 0;
+        for mat in self.all_matches.iter() {
+            if !mat.is_leaf {
+                continue;
+            }
+            for ch in self.message[last_pos..mat.range.start].chars() {
+                if matches!(ch, '(' | ')') {
+                    fmt.write_str("\\")?;
+                }
+                std::fmt::Display::fmt(&ch.escape_default(), fmt)?;
+            }
+            fmt.write_str("(?<")?;
+            fmt.write_str(&self.spec[mat.rule_idx][mat.sub_rule_id].fully_qualified_name)?;
+            fmt.write_str(">")?;
+            for ch in self.message[mat.range.start..mat.range.end].chars() {
+                if matches!(ch, '(' | ')') {
+                    fmt.write_str("\\")?;
+                }
+                std::fmt::Display::fmt(&ch.escape_default(), fmt)?;
+            }
+            fmt.write_str(")")?;
+            last_pos = mat.range.end;
+        }
+        for ch in self.message[last_pos..].chars() {
+            if matches!(ch, '(' | ')') {
+                fmt.write_str("\\")?;
+            }
+            std::fmt::Display::fmt(&ch.escape_default(), fmt)?;
+        }
+        Ok(())
     }
+}
+
+/// `Match`es are exposed to FFI, so they need to be `#[repr(C)]`.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[repr(C)]
+pub struct Match {
+    pub rule_idx: RuleIdx,
+    /// Capture ID, local to the containing rule/variable/regex pattern; `None`/`0` for a root rule,
+    /// See [`RuleInfo`](crate::parsing_spec::RuleInfo).
+    pub sub_rule_id: Option<NonZero<u16>>,
+
+    /// Index of the parent in the full list of matches (including variables/root rules). For a
+    /// variable, the parent index equals its own index.
+    pub parent_index: usize,
+
+    /// Relative to the start of the log message.
+    pub range: CRange<usize>,
+
+    pub is_leaf: bool,
+
+    /// This should be `Option<EncodingIdx>`, but cbindgen doesn't translate it to `uint16_t`
+    /// properly.
+    ///
+    /// See:
+    /// - https://github.com/mozilla/cbindgen/issues/690
+    /// - https://github.com/mozilla/cbindgen/issues/326
+    /// - https://github.com/mozilla/cbindgen/pull/1029
+    pub encoding_idx: Option<NonZero<u16>>,
+
+    /// DANGEROUS fields exposed for FFI. But it's not dangerous if you don't look at it (in Rust).
+    /// Safe Rust code should refer to the fields above and the corresponding [`LogEvent`] as
+    /// necessary.
+    ///
+    /// Note: [`LogEvent`] can borrow from [`crate::parser::Parser`] since it's an "external" value,
+    /// but the [`Match`]es of a `LogEvent` live in a `Vec` inside `Parser`, so they can't safely
+    /// reference the `Parser` (be self-referential).
+    pub ffi_pointers: MatchFfiPointers,
 }
 
 impl Match {
@@ -199,6 +172,29 @@ impl Match {
     }
 }
 
+impl std::fmt::Display for Match {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt.write_fmt(format_args!(
+            "Match(rule: {}, id: {}, range: {}..{})",
+            self.rule_idx,
+            self.sub_rule_id.map_or(0, NonZero::get),
+            self.range.start,
+            self.range.end,
+        ))
+    }
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+#[repr(C)]
+pub struct MatchFfiPointers {
+    pub parent: *const Match,
+    pub lexeme: UncheckedCArray<c_char>,
+    /// Name of _this_ (root or sub-) rule.
+    pub rule_name: UncheckedCArray<c_char>,
+    /// Fully-qualified name, including the root rule and all nested regex capture expressions.
+    pub fully_qualified_name: UncheckedCArray<c_char>,
+}
+
 impl MatchFfiPointers {
     pub const NULL: Self = Self {
         parent: std::ptr::null(),
@@ -207,3 +203,7 @@ impl MatchFfiPointers {
         fully_qualified_name: UncheckedCArray::EMPTY,
     };
 }
+
+/// Rust is annoying about Send/Sync for pointers, even when it technically **is** safe.
+unsafe impl Send for MatchFfiPointers {}
+unsafe impl Sync for MatchFfiPointers {}

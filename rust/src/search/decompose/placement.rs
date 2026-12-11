@@ -68,46 +68,7 @@ pub struct Placement {
     pub pieces: Vec<Piece>,
 }
 
-/// One part's contribution to a run.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Piece {
-    /// Index into [`ShapeModel::parts`].
-    pub part: usize,
-    /// Where in `part`'s static text this piece begins, in characters.
-    ///
-    /// Zero and meaningless when `is_rule`: a rule's output is not fixed, so there is no position
-    /// within it. For static text this is what tells rendering whether text of the part remains
-    /// *before* the piece, and so whether the reported value must be free to skip it.
-    pub offset: usize,
-    /// The characters of the run this part supplies.
-    pub text: String,
-    /// Whether `part` is a rule (so this is a capture) rather than static text.
-    pub is_rule: bool,
-}
-
 impl Placement {
-    /// A run produced wholly by one part.
-    fn within_part(
-        part: usize,
-        start_offset: usize,
-        end_offset: usize,
-        text: String,
-        is_rule: bool,
-    ) -> Self {
-        Self {
-            start_part: part,
-            end_part: part,
-            start_offset,
-            end_offset,
-            pieces: vec![Piece {
-                part,
-                offset: start_offset,
-                text,
-                is_rule,
-            }],
-        }
-    }
-
     /// Where this run begins.
     #[must_use]
     pub fn start(&self) -> Position {
@@ -136,6 +97,45 @@ impl Placement {
     pub fn ends_in_rule(&self) -> bool {
         self.pieces.last().is_some_and(|piece| piece.is_rule)
     }
+
+    /// A run produced wholly by one part.
+    fn within_part(
+        part: usize,
+        start_offset: usize,
+        end_offset: usize,
+        text: String,
+        is_rule: bool,
+    ) -> Self {
+        Self {
+            start_part: part,
+            end_part: part,
+            start_offset,
+            end_offset,
+            pieces: vec![Piece {
+                part,
+                offset: start_offset,
+                text,
+                is_rule,
+            }],
+        }
+    }
+}
+
+/// One part's contribution to a run.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Piece {
+    /// Index into [`ShapeModel::parts`].
+    pub part: usize,
+    /// Where in `part`'s static text this piece begins, in characters.
+    ///
+    /// Zero and meaningless when `is_rule`: a rule's output is not fixed, so there is no position
+    /// within it. For static text this is what tells rendering whether text of the part remains
+    /// *before* the piece, and so whether the reported value must be free to skip it.
+    pub offset: usize,
+    /// The characters of the run this part supplies.
+    pub text: String,
+    /// Whether `part` is a rule (so this is a capture) rather than static text.
+    pub is_rule: bool,
 }
 
 /// The placements available to each run of a query, for one shape.
@@ -144,15 +144,6 @@ pub struct PlacementTable {
     /// `placements[i]` are the ways run `i` can sit in the shape.
     pub placements: Vec<Vec<Placement>>,
 }
-
-/// Cap on placements recorded per run.
-///
-/// A shape with many rule instances can offer very many placements for one run. Exceeding this
-/// means the table is incomplete, so no conclusion may be drawn; [`PlacementTable::compute`]
-/// returns `None` and the caller falls back to the engine. A cap is necessary because placement
-/// enumeration is not polynomial in general: a chain of back-to-back rules can split a run in
-/// exponentially many ways.
-const MAX_PLACEMENTS_PER_RUN: usize = 2_048;
 
 impl PlacementTable {
     /// Whether some run cannot be placed anywhere, proving the shape cannot match.
@@ -442,48 +433,108 @@ impl PlacementTable {
     }
 }
 
-/// The character offsets in `text` where a placement of `run` is worth recording.
+/// A position in the shape: a part, and a character offset within it.
 ///
-/// Enumerating *every* occurrence -- including overlapping ones, which `str::match_indices` skips
-/// -- then discarding what neither composition nor rendering can distinguish:
-///
-/// - **Composition** enters the part at offset `0` or wherever the previous run left off
-///     (`entries`), and only ever needs the earliest occurrence at or after each such position: an
-///     earlier end leaves strictly more room for the runs after.
-/// - **Rendering** reads only *where* a piece sits in the text (its start and whether it reaches
-///     the end), and the compositions that differ only there are merged (`merge_by_padding`),
-///     OR-ing the padding flags. Keeping the occurrences flush with the text's start or end is what
-///     supplies each side of the merge, so they are always kept.
-///
-/// A long stretch of repeated characters (a banner of `=`, say) holds a run at very many
-/// overlapping offsets; keeping only these keeps a shape out of the [`MAX_PLACEMENTS_PER_RUN`] cap
-/// without losing a placement that matters.
-fn usable_occurrences(text: &str, run: &str, entries: &[usize]) -> Vec<usize> {
-    let run_len: usize = run.chars().count();
-    let text_len: usize = text.chars().count();
-    let occurrences: Vec<usize> = Vec::from_iter(
-        text.char_indices()
-            .enumerate()
-            .filter_map(|(offset, (byte, _))| text[byte..].starts_with(run).then_some(offset)),
-    );
+/// Ordered lexicographically, which is exactly "no earlier in the shape than". The offset is what
+/// allows several runs to occupy one static part; it is always zero for a position inside a rule,
+/// where no fixed position exists.
+pub type Position = (usize, usize);
 
-    let is_interior = |offset: usize| (0 < offset) && ((offset + run_len) < text_len);
-    let interior: Vec<usize> =
-        Vec::from_iter(occurrences.iter().copied().filter(|&o| is_interior(o)));
-    let mut offsets: Vec<usize> =
-        Vec::from_iter(occurrences.iter().copied().filter(|&o| !is_interior(o)));
+/// The composition feasibility DP over `(run index, earliest available position)`.
+///
+/// `reachable[i][p]` is true when runs `i..` can all be placed without starting before position
+/// `p`. Solved by a reverse sweep, since every placement advances both coordinates.
+///
+/// The state is a *position* rather than a part index, so the state space is discretised: only
+/// positions where some placement starts, or where some placement leaves off, can ever be visited.
+/// Keeping this as bits, separate from enumerating the compositions, is what lets a shape be
+/// rejected in polynomial time even when the number of compositions is large, and bounds memory on
+/// shapes with tens of thousands of parts.
+#[derive(Clone, Debug)]
+pub struct Reachability {
+    /// The distinct positions a composition can be in, sorted.
+    positions: Vec<Position>,
+    /// `reachable[(run * positions.len()) + position]`.
+    reachable: Vec<bool>,
+}
 
-    for &entry in std::iter::once(&0).chain(entries.iter()) {
-        let first_interior_at_or_after: usize = interior.partition_point(|&o| o < entry);
-        if let Some(&offset) = interior.get(first_interior_at_or_after) {
-            offsets.push(offset);
+impl Reachability {
+    #[must_use]
+    pub fn compute(table: &PlacementTable, num_parts: usize) -> Self {
+        let mut positions: Vec<Position> = vec![(0, 0), (num_parts, 0)];
+        for placement in table.placements.iter().flatten() {
+            positions.push(placement.start());
+            positions.push(placement.next_available());
         }
+        positions.sort_unstable();
+        positions.dedup();
+
+        let num_runs: usize = table.placements.len();
+        let width: usize = positions.len();
+        let mut this: Self = Self {
+            positions,
+            reachable: vec![false; (num_runs + 1) * width],
+        };
+
+        // With no runs left, every position is fine.
+        for position in 0..width {
+            this.reachable[(num_runs * width) + position] = true;
+        }
+
+        for run in (0..num_runs).rev() {
+            for position in 0..width {
+                this.reachable[(run * width) + position] =
+                    table.placements[run].iter().any(|placement| {
+                        (placement.start() >= this.positions[position])
+                            && this.is_reachable(run + 1, this.index_of(placement.next_available()))
+                    });
+            }
+        }
+
+        this
     }
 
-    offsets.sort_unstable();
-    offsets.dedup();
-    offsets
+    /// Whether runs `run..` can all be placed without starting before `positions[position]`.
+    #[must_use]
+    pub fn is_reachable(&self, run: usize, position: usize) -> bool {
+        self.reachable[(run * self.positions.len()) + position]
+    }
+
+    /// The sorted positions the DP ranges over; `position` indices refer into this.
+    #[must_use]
+    pub fn positions(&self) -> &[Position] {
+        &self.positions
+    }
+
+    /// The index of `position` in [`Self::positions`].
+    ///
+    /// Panics if absent, which would mean the DP disagrees with itself about the state space.
+    #[must_use]
+    pub fn index_of(&self, position: Position) -> usize {
+        self.positions
+            .binary_search(&position)
+            .expect("position was collected")
+    }
 }
+
+/// Whether the runs can be placed left to right without overlapping.
+///
+/// Answering this separately from *enumerating* the compositions means a shape can be rejected
+/// cheaply even when the number of compositions is large; see [`Reachability`].
+#[cfg(test)]
+#[must_use]
+pub fn can_compose(table: &PlacementTable, num_parts: usize) -> bool {
+    !table.is_impossible() && Reachability::compute(table, num_parts).is_reachable(0, 0)
+}
+
+/// Cap on placements recorded per run.
+///
+/// A shape with many rule instances can offer very many placements for one run. Exceeding this
+/// means the table is incomplete, so no conclusion may be drawn; [`PlacementTable::compute`]
+/// returns `None` and the caller falls back to the engine. A cap is necessary because placement
+/// enumeration is not polynomial in general: a chain of back-to-back rules can split a run in
+/// exponentially many ways.
+const MAX_PLACEMENTS_PER_RUN: usize = 2_048;
 
 /// A straddle in progress: one run, begun at a fixed position, being traced through the parts that
 /// follow. Holds what is invariant across the recursion in [`Self::extend`].
@@ -742,96 +793,45 @@ impl Straddle<'_> {
     }
 }
 
-/// A position in the shape: a part, and a character offset within it.
+/// The character offsets in `text` where a placement of `run` is worth recording.
 ///
-/// Ordered lexicographically, which is exactly "no earlier in the shape than". The offset is what
-/// allows several runs to occupy one static part; it is always zero for a position inside a rule,
-/// where no fixed position exists.
-pub type Position = (usize, usize);
+/// Enumerating *every* occurrence -- including overlapping ones, which `str::match_indices` skips
+/// -- then discarding what neither composition nor rendering can distinguish:
+///
+/// - **Composition** enters the part at offset `0` or wherever the previous run left off
+///     (`entries`), and only ever needs the earliest occurrence at or after each such position: an
+///     earlier end leaves strictly more room for the runs after.
+/// - **Rendering** reads only *where* a piece sits in the text (its start and whether it reaches
+///     the end), and the compositions that differ only there are merged (`merge_by_padding`),
+///     OR-ing the padding flags. Keeping the occurrences flush with the text's start or end is what
+///     supplies each side of the merge, so they are always kept.
+///
+/// A long stretch of repeated characters (a banner of `=`, say) holds a run at very many
+/// overlapping offsets; keeping only these keeps a shape out of the [`MAX_PLACEMENTS_PER_RUN`] cap
+/// without losing a placement that matters.
+fn usable_occurrences(text: &str, run: &str, entries: &[usize]) -> Vec<usize> {
+    let run_len: usize = run.chars().count();
+    let text_len: usize = text.chars().count();
+    let occurrences: Vec<usize> = Vec::from_iter(
+        text.char_indices()
+            .enumerate()
+            .filter_map(|(offset, (byte, _))| text[byte..].starts_with(run).then_some(offset)),
+    );
 
-/// The composition feasibility DP over `(run index, earliest available position)`.
-///
-/// `reachable[i][p]` is true when runs `i..` can all be placed without starting before position
-/// `p`. Solved by a reverse sweep, since every placement advances both coordinates.
-///
-/// The state is a *position* rather than a part index, so the state space is discretised: only
-/// positions where some placement starts, or where some placement leaves off, can ever be visited.
-/// Keeping this as bits, separate from enumerating the compositions, is what lets a shape be
-/// rejected in polynomial time even when the number of compositions is large, and bounds memory on
-/// shapes with tens of thousands of parts.
-#[derive(Clone, Debug)]
-pub struct Reachability {
-    /// The distinct positions a composition can be in, sorted.
-    positions: Vec<Position>,
-    /// `reachable[(run * positions.len()) + position]`.
-    reachable: Vec<bool>,
-}
+    let is_interior = |offset: usize| (0 < offset) && ((offset + run_len) < text_len);
+    let interior: Vec<usize> =
+        Vec::from_iter(occurrences.iter().copied().filter(|&o| is_interior(o)));
+    let mut offsets: Vec<usize> =
+        Vec::from_iter(occurrences.iter().copied().filter(|&o| !is_interior(o)));
 
-impl Reachability {
-    #[must_use]
-    pub fn compute(table: &PlacementTable, num_parts: usize) -> Self {
-        let mut positions: Vec<Position> = vec![(0, 0), (num_parts, 0)];
-        for placement in table.placements.iter().flatten() {
-            positions.push(placement.start());
-            positions.push(placement.next_available());
+    for &entry in std::iter::once(&0).chain(entries.iter()) {
+        let first_interior_at_or_after: usize = interior.partition_point(|&o| o < entry);
+        if let Some(&offset) = interior.get(first_interior_at_or_after) {
+            offsets.push(offset);
         }
-        positions.sort_unstable();
-        positions.dedup();
-
-        let num_runs: usize = table.placements.len();
-        let width: usize = positions.len();
-        let mut this: Self = Self {
-            positions,
-            reachable: vec![false; (num_runs + 1) * width],
-        };
-
-        // With no runs left, every position is fine.
-        for position in 0..width {
-            this.reachable[(num_runs * width) + position] = true;
-        }
-
-        for run in (0..num_runs).rev() {
-            for position in 0..width {
-                this.reachable[(run * width) + position] =
-                    table.placements[run].iter().any(|placement| {
-                        (placement.start() >= this.positions[position])
-                            && this.is_reachable(run + 1, this.index_of(placement.next_available()))
-                    });
-            }
-        }
-
-        this
     }
 
-    /// Whether runs `run..` can all be placed without starting before `positions[position]`.
-    #[must_use]
-    pub fn is_reachable(&self, run: usize, position: usize) -> bool {
-        self.reachable[(run * self.positions.len()) + position]
-    }
-
-    /// The sorted positions the DP ranges over; `position` indices refer into this.
-    #[must_use]
-    pub fn positions(&self) -> &[Position] {
-        &self.positions
-    }
-
-    /// The index of `position` in [`Self::positions`].
-    ///
-    /// Panics if absent, which would mean the DP disagrees with itself about the state space.
-    #[must_use]
-    pub fn index_of(&self, position: Position) -> usize {
-        self.positions
-            .binary_search(&position)
-            .expect("position was collected")
-    }
-}
-
-/// Whether the runs can be placed left to right without overlapping.
-///
-/// Answering this separately from *enumerating* the compositions means a shape can be rejected
-/// cheaply even when the number of compositions is large; see [`Reachability`].
-#[cfg(test)]
-#[must_use]
-pub fn can_compose(table: &PlacementTable, num_parts: usize) -> bool {
-    !table.is_impossible() && Reachability::compute(table, num_parts).is_reachable(0, 0)
+    offsets.sort_unstable();
+    offsets.dedup();
+    offsets
 }

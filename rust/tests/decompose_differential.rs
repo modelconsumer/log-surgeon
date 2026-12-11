@@ -23,30 +23,6 @@ use log_surgeon::search::SearchString;
 use log_surgeon::search::decompose::ShapeModel;
 use log_surgeon::search::decompose::can_match;
 
-fn test_spec() -> ParsingSpec {
-    let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
-    for (name, pattern) in [
-        ("timestamp", r"[0-9]{4}-[0-9]{2}-[0-9]{2}"),
-        ("level", "TRACE|DEBUG|INFO|WARN|ERROR|FATAL"),
-        (
-            "ipv4Addr",
-            r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}",
-        ),
-        ("path", r"/[a-zA-Z0-9_./\-]+"),
-        ("word", "[a-zA-Z]+"),
-        ("digits", "[0-9]+"),
-        ("blockID", r"blk_(?<num>[0-9]+)_(?<gen>[0-9]+)"),
-        // A *nullable capture*: the rule itself cannot match empty, (the spec builder rejects
-        // that), but `optional.pad` can. Referenced as `%optional.pad%` it is a variable that can
-        // stand aside, which is what makes anchoring interesting -- a run can be last in the
-        // message without being in the last shape part.
-        ("optional", r"<(?<pad>[!?]*)>"),
-    ] {
-        builder.add_rule(name, pattern).unwrap();
-    }
-    builder.build()
-}
-
 const SHAPES: &[&str] = &[
     "%timestamp% %level% %word%",
     "%level% %ipv4Addr%:%digits%",
@@ -82,6 +58,30 @@ const SHAPES: &[&str] = &[
     "%word%%optional.pad%b",
     "%word%%optional.pad% tail",
 ];
+
+fn test_spec() -> ParsingSpec {
+    let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
+    for (name, pattern) in [
+        ("timestamp", r"[0-9]{4}-[0-9]{2}-[0-9]{2}"),
+        ("level", "TRACE|DEBUG|INFO|WARN|ERROR|FATAL"),
+        (
+            "ipv4Addr",
+            r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}",
+        ),
+        ("path", r"/[a-zA-Z0-9_./\-]+"),
+        ("word", "[a-zA-Z]+"),
+        ("digits", "[0-9]+"),
+        ("blockID", r"blk_(?<num>[0-9]+)_(?<gen>[0-9]+)"),
+        // A *nullable capture*: the rule itself cannot match empty, (the spec builder rejects
+        // that), but `optional.pad` can. Referenced as `%optional.pad%` it is a variable that can
+        // stand aside, which is what makes anchoring interesting -- a run can be last in the
+        // message without being in the last shape part.
+        ("optional", r"<(?<pad>[!?]*)>"),
+    ] {
+        builder.add_rule(name, pattern).unwrap();
+    }
+    builder.build()
+}
 
 /// Queries chosen to exercise literal/wildcard interleavings, plus a deterministic pseudo-random
 /// sweep.

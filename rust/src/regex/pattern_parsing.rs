@@ -53,13 +53,10 @@ struct RegexParsingError<'a> {
     kind: RegexErrorKind,
 }
 
-#[derive(Debug, Clone)]
-enum Term {
-    Char(char),
-    Bracketed {
-        negated: bool,
-        items: Vec<(char, char)>,
-    },
+impl<'a> RegexParsingError<'a> {
+    fn new(input: &'a str, kind: RegexErrorKind) -> Self {
+        Self { input, kind }
+    }
 }
 
 impl<'a> ParseError<&'a str> for RegexParsingError<'a> {
@@ -88,10 +85,13 @@ impl<'a> FromExternalError<&'a str, Self> for RegexParsingError<'a> {
     }
 }
 
-impl<'a> RegexParsingError<'a> {
-    fn new(input: &'a str, kind: RegexErrorKind) -> Self {
-        Self { input, kind }
-    }
+#[derive(Debug, Clone)]
+enum Term {
+    Char(char),
+    Bracketed {
+        negated: bool,
+        items: Vec<(char, char)>,
+    },
 }
 
 impl AnchoredRegex {
@@ -236,6 +236,12 @@ impl Regex {
         }
     }
 
+    /// Short form of [`Regex::from_pattern_with_placeholders`] for writing tests; parses
+    /// non-nullable patterns without placeholders.
+    pub fn from_pattern(pattern: &str) -> Result<Self, RegexError> {
+        Self::from_pattern_with_placeholders(pattern, &mut ())?.ensure_not_nullable(pattern)
+    }
+
     fn replace_with_placeholders<F>(
         &mut self,
         placeholder_lookup: &mut F,
@@ -265,12 +271,6 @@ impl Regex {
                 Ok(())
             },
         }
-    }
-
-    /// Short form of [`Regex::from_pattern_with_placeholders`] for writing tests; parses
-    /// non-nullable patterns without placeholders.
-    pub fn from_pattern(pattern: &str) -> Result<Self, RegexError> {
-        Self::from_pattern_with_placeholders(pattern, &mut ())?.ensure_not_nullable(pattern)
     }
 
     /// Initializes [`Capture::id`] and appends the corresponding [`CaptureInfo`] for each capture.

@@ -30,32 +30,6 @@ use crate::search::decompose::ShapeModel;
 use crate::search::decompose::ShapePart;
 use crate::search::decompose::Variable;
 
-/// A shape flattened to one symbol-producing unit.
-///
-/// Flattening removes the need to track a character offset inside a static run, and makes indexed
-/// access `O(1)` (indexing a `String` by character position is not).
-#[derive(Clone, Copy, Debug)]
-enum Atom<'a> {
-    /// A single static character, which a match must reproduce verbatim.
-    Char(char),
-    /// A rule reference, standing for any string the rule can match.
-    Variable(&'a Variable),
-}
-
-impl ShapeModel {
-    /// Flattens this shape into [`Atom`]s.
-    fn atoms(&self) -> Vec<Atom<'_>> {
-        let mut atoms: Vec<Atom<'_>> = Vec::new();
-        for part in self.parts.iter() {
-            match part {
-                ShapePart::Static(text) => atoms.extend(text.chars().map(Atom::Char)),
-                ShapePart::Variable(variable) => atoms.push(Atom::Variable(variable)),
-            }
-        }
-        atoms
-    }
-}
-
 /// Whether any message of this shape could match the query.
 ///
 /// Only reachability is solved: `false` **proves** no message of the shape can match, while `true`
@@ -76,41 +50,30 @@ pub fn can_match(model: &ShapeModel, symbols: &[SymbolicChar]) -> bool {
     solver.can_reach_acceptance()
 }
 
-/// A cheap *sufficient* condition for "not ruled out", used to skip the full walk.
-///
-/// If the query may float freely (it starts with a wildcard) and some single variable's charset
-/// admits every literal the query contains, then as far as this model knows that variable alone
-/// could emit the entire query text, so the shape cannot be rejected.
-///
-/// When the query is anchored at the end the variable must additionally be able to be *last*, since
-/// the query has to consume the message through to its end; a variable with only nullable parts
-/// after it qualifies.
-///
-/// This only ever returns `true`, i.e. only ever causes a shape to be *kept*, so it cannot make the
-/// prefilter unsound. It matters because it is `O(variables + query)` against the walk's
-/// `O(atoms x query)`: real log shapes are long (thousands of characters) and usually contain a
-/// permissive variable, so this is the common case, and paying for the full table there is what
-/// made the prefilter cost more than it saved.
-fn is_obviously_not_ruled_out(model: &ShapeModel, symbols: &[SymbolicChar]) -> bool {
-    if !symbols.first().is_some_and(SymbolicChar::is_wildcard) {
-        return false;
-    }
-    let anchored_at_end: bool = !symbols.last().is_some_and(SymbolicChar::is_wildcard);
-
-    model.parts.iter().enumerate().any(|(index, part)| {
-        let ShapePart::Variable(variable) = part else {
-            return false;
-        };
-        // The query must be able to finish here, or it could not reach the end of the message.
-        if anchored_at_end && !model.can_end_at(index) {
-            return false;
+impl ShapeModel {
+    /// Flattens this shape into [`Atom`]s.
+    fn atoms(&self) -> Vec<Atom<'_>> {
+        let mut atoms: Vec<Atom<'_>> = Vec::new();
+        for part in self.parts.iter() {
+            match part {
+                ShapePart::Static(text) => atoms.extend(text.chars().map(Atom::Char)),
+                ShapePart::Variable(variable) => atoms.push(Atom::Variable(variable)),
+            }
         }
-        variable.charset.is_universal()
-            || symbols.iter().all(|symbol| match symbol {
-                SymbolicChar::Literal(c) => variable.charset.contains(*c),
-                SymbolicChar::GlobStar => true,
-            })
-    })
+        atoms
+    }
+}
+
+/// A shape flattened to one symbol-producing unit.
+///
+/// Flattening removes the need to track a character offset inside a static run, and makes indexed
+/// access `O(1)` (indexing a `String` by character position is not).
+#[derive(Clone, Copy, Debug)]
+enum Atom<'a> {
+    /// A single static character, which a match must reproduce verbatim.
+    Char(char),
+    /// A rule reference, standing for any string the rule can match.
+    Variable(&'a Variable),
 }
 
 /// The alignment problem for one (query, shape) pair.
@@ -218,4 +181,41 @@ impl<'a> Solver<'a> {
         // Unreachable: the loop returns at `atom == 0`.
         false
     }
+}
+
+/// A cheap *sufficient* condition for "not ruled out", used to skip the full walk.
+///
+/// If the query may float freely (it starts with a wildcard) and some single variable's charset
+/// admits every literal the query contains, then as far as this model knows that variable alone
+/// could emit the entire query text, so the shape cannot be rejected.
+///
+/// When the query is anchored at the end the variable must additionally be able to be *last*, since
+/// the query has to consume the message through to its end; a variable with only nullable parts
+/// after it qualifies.
+///
+/// This only ever returns `true`, i.e. only ever causes a shape to be *kept*, so it cannot make the
+/// prefilter unsound. It matters because it is `O(variables + query)` against the walk's
+/// `O(atoms x query)`: real log shapes are long (thousands of characters) and usually contain a
+/// permissive variable, so this is the common case, and paying for the full table there is what
+/// made the prefilter cost more than it saved.
+fn is_obviously_not_ruled_out(model: &ShapeModel, symbols: &[SymbolicChar]) -> bool {
+    if !symbols.first().is_some_and(SymbolicChar::is_wildcard) {
+        return false;
+    }
+    let anchored_at_end: bool = !symbols.last().is_some_and(SymbolicChar::is_wildcard);
+
+    model.parts.iter().enumerate().any(|(index, part)| {
+        let ShapePart::Variable(variable) = part else {
+            return false;
+        };
+        // The query must be able to finish here, or it could not reach the end of the message.
+        if anchored_at_end && !model.can_end_at(index) {
+            return false;
+        }
+        variable.charset.is_universal()
+            || symbols.iter().all(|symbol| match symbol {
+                SymbolicChar::Literal(c) => variable.charset.contains(*c),
+                SymbolicChar::GlobStar => true,
+            })
+    })
 }

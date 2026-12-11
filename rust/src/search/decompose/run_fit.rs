@@ -175,16 +175,6 @@ impl RunFitCache {
         })
     }
 
-    /// The memoized answer for `(name, query)`, computing on a miss.
-    fn get(&self, spec: &ParsingSpec, name: &str, query: &str) -> bool {
-        let key: (Box<str>, Box<str>) = (Box::from(name), Box::from(query));
-        self.matched.get_or_insert_with(&key, || {
-            SearchString::parse(query)
-                .map(|parsed| !parsed.search_by_name(spec, name).is_empty())
-                .unwrap_or(false)
-        })
-    }
-
     /// The number of cached `(name, query)` pairs.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -199,5 +189,15 @@ impl RunFitCache {
     pub fn clear(&self) {
         self.matched.clear();
         self.slack.clear();
+    }
+
+    /// The memoized answer for `(name, query)`, computing on a miss.
+    fn get(&self, spec: &ParsingSpec, name: &str, query: &str) -> bool {
+        let key: (Box<str>, Box<str>) = (Box::from(name), Box::from(query));
+        self.matched.get_or_insert_with(&key, || {
+            SearchString::parse(query)
+                .map(|parsed| !parsed.search_by_name(spec, name).is_empty())
+                .unwrap_or(false)
+        })
     }
 }

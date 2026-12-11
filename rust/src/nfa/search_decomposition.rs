@@ -13,12 +13,71 @@ use crate::parsing_spec::ResolvedCapture;
 use crate::parsing_spec::RuleIdx;
 use crate::search::SymbolicChar;
 
-const PATH_TIMEOUT_MILLIS: u128 = 2 * 1000;
-
 #[derive(Debug, Clone)]
 pub struct Path {
     pub rule_idx: RuleIdx,
     pub components: Vec<PathComponent>,
+}
+
+impl Path {
+    pub fn iter(&self) -> std::slice::Iter<'_, PathComponent> {
+        self.components.iter()
+    }
+
+    pub fn len(&self) -> usize {
+        self.components.len()
+    }
+
+    pub fn first(&self) -> Option<&PathComponent> {
+        self.components.first()
+    }
+
+    pub fn last(&self) -> Option<&PathComponent> {
+        self.components.last()
+    }
+
+    fn invariants(&self) {
+        #[derive(Debug, Eq, PartialEq)]
+        enum Kind {
+            Start,
+            Literal,
+            Capture,
+        }
+
+        let mut last: Kind = Kind::Start;
+        for component in self.components.iter() {
+            last = match component {
+                PathComponent::Literal(_) => {
+                    assert_ne!(last, Kind::Literal);
+                    Kind::Literal
+                },
+                PathComponent::Capture { .. } => Kind::Capture,
+            };
+
+            match component {
+                PathComponent::Literal(contents) | PathComponent::Capture { contents, .. } => {
+                    let mut last_was_star: bool = false;
+                    for &ch in contents.iter() {
+                        if ch == SymbolicChar::GlobStar {
+                            assert!(!last_was_star);
+                            last_was_star = true;
+                        } else {
+                            last_was_star = false;
+                        }
+                    }
+                },
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for Path {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for part in self.components.iter() {
+            part.fmt(fmt)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -30,6 +89,38 @@ pub enum PathComponent {
     },
 }
 
+impl std::fmt::Display for PathComponent {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Literal(symbols) => {
+                for &ch in symbols.iter() {
+                    match ch {
+                        SymbolicChar::Literal(ch) => {
+                            if matches!(ch, '(' | ')' | '*' | '\\') {
+                                fmt.write_str("\\")?;
+                            }
+                            ch.fmt(fmt)?;
+                        },
+                        SymbolicChar::GlobStar => {
+                            '*'.fmt(fmt)?;
+                        },
+                    }
+                }
+            },
+            Self::Capture { capture, contents } => {
+                // TODO
+                fmt.write_fmt(format_args!(
+                    "(?<{:?}>{:?})",
+                    capture.fully_qualified_name, contents
+                ))?;
+            },
+        }
+        Ok(())
+    }
+}
+
+const PATH_TIMEOUT_MILLIS: u128 = 2 * 1000;
+
 #[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
 enum PathEdge {
     Literal(char),
@@ -38,6 +129,12 @@ enum PathEdge {
         is_open: bool,
     },
     Wildcard,
+}
+
+impl PathEdge {
+    fn is_wildcard(&self) -> bool {
+        *self == Self::Wildcard
+    }
 }
 
 impl std::hash::Hash for PathEdge {
@@ -54,11 +151,6 @@ impl std::hash::Hash for PathEdge {
             Self::Wildcard => (),
         }
     }
-}
-
-#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd, Hash)]
-struct PartialPath {
-    edges: Vec<PathEdge>,
 }
 
 impl std::fmt::Display for PathEdge {
@@ -82,22 +174,9 @@ impl std::fmt::Display for PathEdge {
     }
 }
 
-impl std::fmt::Display for PartialPath {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for edge in self.edges.iter() {
-            edge.fmt(fmt)?;
-        }
-        Ok(())
-    }
-}
-
-impl std::fmt::Display for Path {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for part in self.components.iter() {
-            part.fmt(fmt)?;
-        }
-        Ok(())
-    }
+#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd, Hash)]
+struct PartialPath {
+    edges: Vec<PathEdge>,
 }
 
 impl PartialPath {
@@ -207,6 +286,15 @@ impl PartialPath {
     }
 }
 
+impl std::fmt::Display for PartialPath {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for edge in self.edges.iter() {
+            edge.fmt(fmt)?;
+        }
+        Ok(())
+    }
+}
+
 impl Extend<PathEdge> for PartialPath {
     fn extend<T>(&mut self, iter: T)
     where
@@ -220,94 +308,6 @@ impl Extend<PathEdge> for PartialPath {
         for edge in iter {
             self.push(edge);
         }
-    }
-}
-
-impl Path {
-    pub fn iter(&self) -> std::slice::Iter<'_, PathComponent> {
-        self.components.iter()
-    }
-
-    pub fn len(&self) -> usize {
-        self.components.len()
-    }
-
-    pub fn first(&self) -> Option<&PathComponent> {
-        self.components.first()
-    }
-
-    pub fn last(&self) -> Option<&PathComponent> {
-        self.components.last()
-    }
-
-    fn invariants(&self) {
-        #[derive(Debug, Eq, PartialEq)]
-        enum Kind {
-            Start,
-            Literal,
-            Capture,
-        }
-
-        let mut last: Kind = Kind::Start;
-        for component in self.components.iter() {
-            last = match component {
-                PathComponent::Literal(_) => {
-                    assert_ne!(last, Kind::Literal);
-                    Kind::Literal
-                },
-                PathComponent::Capture { .. } => Kind::Capture,
-            };
-
-            match component {
-                PathComponent::Literal(contents) | PathComponent::Capture { contents, .. } => {
-                    let mut last_was_star: bool = false;
-                    for &ch in contents.iter() {
-                        if ch == SymbolicChar::GlobStar {
-                            assert!(!last_was_star);
-                            last_was_star = true;
-                        } else {
-                            last_was_star = false;
-                        }
-                    }
-                },
-            }
-        }
-    }
-}
-
-impl std::fmt::Display for PathComponent {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Literal(symbols) => {
-                for &ch in symbols.iter() {
-                    match ch {
-                        SymbolicChar::Literal(ch) => {
-                            if matches!(ch, '(' | ')' | '*' | '\\') {
-                                fmt.write_str("\\")?;
-                            }
-                            ch.fmt(fmt)?;
-                        },
-                        SymbolicChar::GlobStar => {
-                            '*'.fmt(fmt)?;
-                        },
-                    }
-                }
-            },
-            Self::Capture { capture, contents } => {
-                // TODO
-                fmt.write_fmt(format_args!(
-                    "(?<{:?}>{:?})",
-                    capture.fully_qualified_name, contents
-                ))?;
-            },
-        }
-        Ok(())
-    }
-}
-
-impl PathEdge {
-    fn is_wildcard(&self) -> bool {
-        *self == Self::Wildcard
     }
 }
 

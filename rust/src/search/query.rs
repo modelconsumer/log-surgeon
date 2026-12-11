@@ -10,49 +10,6 @@ pub struct SearchString {
     pub(super) symbols: Vec<SymbolicChar>,
 }
 
-impl std::fmt::Display for SearchString {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for ch in self.symbols.iter() {
-            ch.fmt(fmt)?;
-        }
-        Ok(())
-    }
-}
-
-#[derive(Debug)]
-pub enum SearchStringError<'input> {
-    InvalidEscape {
-        before: &'input str,
-        after: &'input str,
-    },
-}
-
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-pub enum SymbolicChar {
-    Literal(char),
-    GlobStar,
-}
-
-impl std::fmt::Debug for SymbolicChar {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Display::fmt(self, fmt)
-    }
-}
-
-impl std::fmt::Display for SymbolicChar {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Literal(ch) => {
-                if matches!(ch, '*' | '\\') {
-                    fmt.write_str("\\")?;
-                }
-                ch.fmt(fmt)
-            },
-            Self::GlobStar => fmt.write_str("*"),
-        }
-    }
-}
-
 impl SearchString {
     /// Parses a query.
     ///
@@ -121,6 +78,29 @@ impl SearchString {
     }
 }
 
+impl std::fmt::Display for SearchString {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for ch in self.symbols.iter() {
+            ch.fmt(fmt)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub enum SearchStringError<'input> {
+    InvalidEscape {
+        before: &'input str,
+        after: &'input str,
+    },
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+pub enum SymbolicChar {
+    Literal(char),
+    GlobStar,
+}
+
 impl SymbolicChar {
     pub fn is_wildcard(&self) -> bool {
         *self == Self::GlobStar
@@ -130,6 +110,26 @@ impl SymbolicChar {
         match *self {
             SymbolicChar::Literal(ch) => Regex::Literal(ch),
             SymbolicChar::GlobStar => Regex::KleeneClosure(Box::new(Regex::AnyChar)),
+        }
+    }
+}
+
+impl std::fmt::Debug for SymbolicChar {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, fmt)
+    }
+}
+
+impl std::fmt::Display for SymbolicChar {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Literal(ch) => {
+                if matches!(ch, '*' | '\\') {
+                    fmt.write_str("\\")?;
+                }
+                ch.fmt(fmt)
+            },
+            Self::GlobStar => fmt.write_str("*"),
         }
     }
 }

@@ -97,6 +97,56 @@ pub struct Variable {
     pub can_match_empty: bool,
 }
 
+impl Variable {
+    /// Resolves `name` against `spec`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `name` resolves to no rule, or to a rule with nested captures. See
+    /// [`ShapeModel::new`].
+    #[must_use]
+    fn new(spec: &ParsingSpec, name: String, shape: &str) -> Self {
+        let rows: Vec<(&RuleInfo, &Regex)> = spec.rules_for_name(&name);
+        assert!(
+            !rows.is_empty(),
+            "log shape {shape:?} references undefined rule {name:?}"
+        );
+
+        let mut charset: Charset = Charset::empty();
+        let mut alternatives: Vec<ResolvedCapture> = Vec::with_capacity(rows.len());
+        let mut can_match_empty: bool = false;
+
+        for &(info, regex) in rows.iter() {
+            charset.add_regex(regex);
+            // Conservative in the direction that keeps anchoring sound: if *any* alternative is
+            // nullable, the variable is treated as able to stand aside.
+            can_match_empty |= regex.is_nullable().is_some();
+
+            assert!(
+                info.is_leaf(),
+                "log shape {shape:?} references non-leaf rule {name:?}: a rule with nested \
+				 captures cannot be decomposed and must be referenced by one of its leaf captures \
+				 instead (e.g. `%{name}.<capture>%`). Note this applies to log shapes; \
+				 `search_by_name` accepts non-leaf names"
+            );
+            alternatives.push(ResolvedCapture {
+                capture: CaptureRef {
+                    rule_idx: info.root_idx,
+                    capture_id: info.id,
+                },
+                fully_qualified_name: info.fully_qualified_name.clone(),
+            });
+        }
+
+        Self {
+            name,
+            charset,
+            alternatives,
+            can_match_empty,
+        }
+    }
+}
+
 /// A log shape, modelled as a sequence of [`ShapePart`]s.
 ///
 /// Every variable has been resolved and checked to be a leaf rule; see [`Self::new`].
@@ -189,55 +239,5 @@ impl ShapeModel {
     #[must_use]
     pub fn num_variables(&self) -> usize {
         self.variables().count()
-    }
-}
-
-impl Variable {
-    /// Resolves `name` against `spec`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `name` resolves to no rule, or to a rule with nested captures. See
-    /// [`ShapeModel::new`].
-    #[must_use]
-    fn new(spec: &ParsingSpec, name: String, shape: &str) -> Self {
-        let rows: Vec<(&RuleInfo, &Regex)> = spec.rules_for_name(&name);
-        assert!(
-            !rows.is_empty(),
-            "log shape {shape:?} references undefined rule {name:?}"
-        );
-
-        let mut charset: Charset = Charset::empty();
-        let mut alternatives: Vec<ResolvedCapture> = Vec::with_capacity(rows.len());
-        let mut can_match_empty: bool = false;
-
-        for &(info, regex) in rows.iter() {
-            charset.add_regex(regex);
-            // Conservative in the direction that keeps anchoring sound: if *any* alternative is
-            // nullable, the variable is treated as able to stand aside.
-            can_match_empty |= regex.is_nullable().is_some();
-
-            assert!(
-                info.is_leaf(),
-                "log shape {shape:?} references non-leaf rule {name:?}: a rule with nested \
-				 captures cannot be decomposed and must be referenced by one of its leaf captures \
-				 instead (e.g. `%{name}.<capture>%`). Note this applies to log shapes; \
-				 `search_by_name` accepts non-leaf names"
-            );
-            alternatives.push(ResolvedCapture {
-                capture: CaptureRef {
-                    rule_idx: info.root_idx,
-                    capture_id: info.id,
-                },
-                fully_qualified_name: info.fully_qualified_name.clone(),
-            });
-        }
-
-        Self {
-            name,
-            charset,
-            alternatives,
-            can_match_empty,
-        }
     }
 }

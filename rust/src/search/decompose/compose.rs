@@ -67,71 +67,6 @@ pub struct Composition {
     pub literals: Vec<Literal>,
 }
 
-/// Query text produced by one rule reference in the shape.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct Capture {
-    /// Index into [`ShapeModel::parts`]: *which* reference, not merely which rule.
-    pub part: usize,
-    /// The rule's name as written in the shape.
-    pub name: String,
-    /// The characters of the query this rule must produce.
-    ///
-    /// Several runs can land in one rule, so this may hold more than one piece; they are recorded
-    /// in order and are separated by unconstrained text.
-    pub pieces: Vec<PieceRef>,
-}
-
-/// Query text produced by the shape's static text.
-///
-/// Where in the text the pieces sit is *not* recorded, only whether text of the part remains before
-/// the first piece and after the last. Static text is fixed, so the exact offsets carry no
-/// information for the user; they matter only to the composition DP (which has already run) and to
-/// padding (which these flags decide). Dropping them is what lets [`merge_by_padding`] treat
-/// compositions that differ only in offsets as the one decomposition they are.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct Literal {
-    /// Index into [`ShapeModel::parts`].
-    pub part: usize,
-    /// The characters of the query this static text supplies.
-    pub pieces: Vec<PieceRef>,
-    /// Whether text of the part may precede the first piece, so the value must begin with `*`.
-    pub pad_before: bool,
-    /// Whether text of the part may follow the last piece, so the value must end with `*`.
-    pub pad_after: bool,
-}
-
-/// A piece of query text, and the run it came from.
-///
-/// The run index is what makes wildcard placement recoverable: characters within one run are
-/// contiguous in the query and must stay contiguous in the rendering, while a run *boundary* is
-/// exactly where the query had a wildcard.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct PieceRef {
-    /// Index into the query's runs.
-    pub run: usize,
-    /// The characters supplied.
-    pub text: String,
-}
-
-/// How a part is padded when rendered; see [`symbolic_value_of`].
-#[derive(Clone, Copy, Debug)]
-enum Padding {
-    /// Static text, with the padding decided by [`Literal::pad_before`]/[`Literal::pad_after`].
-    Static { before: bool, after: bool },
-    /// A rule, padded wherever the query permits.
-    Rule,
-}
-
-/// One shape part's contribution to a rendered interpretation.
-struct RenderedPart {
-    /// Index into [`ShapeModel::parts`].
-    part: usize,
-    /// The value this part's sub-query will carry.
-    value: Vec<SymbolicChar>,
-    /// How many pieces were merged into it; more than one needs a feasibility check.
-    piece_count: usize,
-}
-
 impl Composition {
     /// Renders this composition as an [`Interpretation`].
     ///
@@ -217,6 +152,42 @@ impl Composition {
         }
 
         Interpretation { leaf_queries }
+    }
+
+    /// The captures that need a multi-piece feasibility check, as `(rule name, value)`.
+    ///
+    /// A capture holding pieces from *several* runs was validated only one run at a time: each run
+    /// can sit in the rule, but that does not mean the rule can produce them all together. An
+    /// alternation such as `INFO|WARN` admits either alone and neither pair. Single-piece captures
+    /// are already exact, so they are skipped.
+    ///
+    /// Values come from the same rendering used by [`Self::to_interpretation`], so the check asks
+    /// about exactly the string that will be reported -- including whether it is padded, which
+    /// decides whether the rule may emit anything around it.
+    #[must_use]
+    pub fn captures_to_verify(
+        &self,
+        model: &ShapeModel,
+        query: &Query<'_>,
+    ) -> Vec<(String, String)> {
+        Vec::from_iter(
+            self.rendered_parts(model, query)
+                .into_iter()
+                .filter_map(|rendered| {
+                    match &model.parts[rendered.part] {
+                        ShapePart::Variable(variable) if rendered.piece_count > 1 => {
+                            // `Display` escapes the characters a query treats specially, so the
+                            // value round-trips through `SearchString::parse` as the literal text
+                            // it stands for.
+                            Some((
+                                variable.name.clone(),
+                                String::from_iter(rendered.value.iter().map(ToString::to_string)),
+                            ))
+                        },
+                        _ => None,
+                    }
+                }),
+        )
     }
 
     /// The last part any run puts text in. `None` on an empty composition.
@@ -340,42 +311,6 @@ impl Composition {
         merged
     }
 
-    /// The captures that need a multi-piece feasibility check, as `(rule name, value)`.
-    ///
-    /// A capture holding pieces from *several* runs was validated only one run at a time: each run
-    /// can sit in the rule, but that does not mean the rule can produce them all together. An
-    /// alternation such as `INFO|WARN` admits either alone and neither pair. Single-piece captures
-    /// are already exact, so they are skipped.
-    ///
-    /// Values come from the same rendering used by [`Self::to_interpretation`], so the check asks
-    /// about exactly the string that will be reported -- including whether it is padded, which
-    /// decides whether the rule may emit anything around it.
-    #[must_use]
-    pub fn captures_to_verify(
-        &self,
-        model: &ShapeModel,
-        query: &Query<'_>,
-    ) -> Vec<(String, String)> {
-        Vec::from_iter(
-            self.rendered_parts(model, query)
-                .into_iter()
-                .filter_map(|rendered| {
-                    match &model.parts[rendered.part] {
-                        ShapePart::Variable(variable) if rendered.piece_count > 1 => {
-                            // `Display` escapes the characters a query treats specially, so the
-                            // value round-trips through `SearchString::parse` as the literal text
-                            // it stands for.
-                            Some((
-                                variable.name.clone(),
-                                String::from_iter(rendered.value.iter().map(ToString::to_string)),
-                            ))
-                        },
-                        _ => None,
-                    }
-                }),
-        )
-    }
-
     /// The query text attributed to shape part `part`.
     fn pieces_for(&self, part: usize) -> &[PieceRef] {
         if let Some(capture) = self.captures.iter().find(|capture| capture.part == part) {
@@ -386,6 +321,200 @@ impl Composition {
         }
         &[]
     }
+}
+
+/// Query text produced by one rule reference in the shape.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct Capture {
+    /// Index into [`ShapeModel::parts`]: *which* reference, not merely which rule.
+    pub part: usize,
+    /// The rule's name as written in the shape.
+    pub name: String,
+    /// The characters of the query this rule must produce.
+    ///
+    /// Several runs can land in one rule, so this may hold more than one piece; they are recorded
+    /// in order and are separated by unconstrained text.
+    pub pieces: Vec<PieceRef>,
+}
+
+/// Query text produced by the shape's static text.
+///
+/// Where in the text the pieces sit is *not* recorded, only whether text of the part remains before
+/// the first piece and after the last. Static text is fixed, so the exact offsets carry no
+/// information for the user; they matter only to the composition DP (which has already run) and to
+/// padding (which these flags decide). Dropping them is what lets [`merge_by_padding`] treat
+/// compositions that differ only in offsets as the one decomposition they are.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct Literal {
+    /// Index into [`ShapeModel::parts`].
+    pub part: usize,
+    /// The characters of the query this static text supplies.
+    pub pieces: Vec<PieceRef>,
+    /// Whether text of the part may precede the first piece, so the value must begin with `*`.
+    pub pad_before: bool,
+    /// Whether text of the part may follow the last piece, so the value must end with `*`.
+    pub pad_after: bool,
+}
+
+/// A piece of query text, and the run it came from.
+///
+/// The run index is what makes wildcard placement recoverable: characters within one run are
+/// contiguous in the query and must stay contiguous in the rendering, while a run *boundary* is
+/// exactly where the query had a wildcard.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct PieceRef {
+    /// Index into the query's runs.
+    pub run: usize,
+    /// The characters supplied.
+    pub text: String,
+}
+
+/// Caps composition enumeration.
+#[derive(Clone, Copy, Debug)]
+pub struct ComposeBudget {
+    pub max_compositions: usize,
+}
+
+impl Default for ComposeBudget {
+    fn default() -> Self {
+        Self {
+            // Sized so that a shape which genuinely *has* many decompositions is still answered
+            // here rather than deferred. The engine is not a cheaper way to enumerate the same
+            // answers -- it derives them by walking paths through an intersection, which on such a
+            // shape is far more expensive and can hit its own path timeout. Falling back is only
+            // worthwhile when the engine would do something different, not when it would do the
+            // same thing slowly.
+            //
+            // The HDFS corpus motivates the size: `*INFO*blk*` against the repeated-classpath
+            // shapes yields ~18 000 distinct interpretations, enumerated in ~2s, where the engine
+            // times out.
+            max_compositions: 65_536,
+        }
+    }
+}
+
+/// The result of composing a shape's placements.
+#[derive(Clone, Debug)]
+pub enum Composed {
+    /// No assignment of runs to positions exists: the shape cannot match.
+    Impossible,
+    /// The complete set of decompositions.
+    Compositions(Vec<Composition>),
+    /// The budget was exhausted; the caller must not draw a conclusion.
+    Unknown,
+}
+
+/// Enumerates every composition of `table`'s placements.
+///
+/// Compositions that assign several runs to one rule are verified against that rule before being
+/// returned: [`PlacementTable`] places a run at a time, and a rule that admits each run separately
+/// need not admit them together. Verification lives here, rather than in the caller, so that an
+/// infeasible composition cannot escape.
+///
+/// End-anchoring is read from `query` rather than from the runs, because the runs alone cannot tell
+/// the empty query, which is anchored, from `*`, which is not: neither has any runs.
+#[must_use]
+pub fn compose(
+    spec: &ParsingSpec,
+    model: &ShapeModel,
+    table: &PlacementTable,
+    query: &Query<'_>,
+    fits: &RunFitCache,
+    budget: ComposeBudget,
+) -> Composed {
+    if table.is_impossible() {
+        return Composed::Impossible;
+    }
+
+    let num_runs: usize = table.placements.len();
+    if 0 == num_runs {
+        // With no runs the query constrains nothing (`*`) or everything (the empty query). For `*`
+        // there is exactly one decomposition, the empty one.
+        if !query.anchored_end {
+            return Composed::Compositions(vec![Composition {
+                captures: Vec::new(),
+                literals: Vec::new(),
+            }]);
+        }
+        // The empty query pins *every* part to producing nothing; a part that cannot vanish makes
+        // the match impossible. A rule that can vanish ends up as an empty capture; see
+        // `to_interpretation`.
+        if model.parts.iter().all(ShapePart::can_be_empty) {
+            return Composed::Compositions(vec![Composition {
+                captures: Vec::new(),
+                literals: Vec::new(),
+            }]);
+        }
+        return Composed::Impossible;
+    }
+
+    // Feasibility first, as *bits*. Keeping this separate from enumeration is what bounds memory:
+    // materializing the compositions at every state instead would cost `states x compositions`, and
+    // a shape can have tens of thousands of parts. See [`Reachability`].
+    let reachability: Reachability = Reachability::compute(table, model.parts.len());
+
+    if !reachability.is_reachable(0, 0) {
+        return Composed::Impossible;
+    }
+
+    // Then enumerate, walking only states already known to lead to a complete assignment. Pruning
+    // on `reachability` means every branch entered yields at least one composition, so the work is
+    // proportional to the number of compositions rather than to the search space.
+    let mut compositions: Vec<Composition> = Vec::new();
+    let mut choices: Vec<usize> = Vec::with_capacity(num_runs);
+    if !enumerate(
+        model,
+        table,
+        &reachability,
+        0,
+        0,
+        &mut choices,
+        &mut compositions,
+        budget,
+    ) {
+        return Composed::Unknown;
+    }
+
+    // Compositions differing only in where text sits within static parts are one decomposition.
+    // Merged before verification, which only inspects captures, so it is unaffected.
+    let mut compositions: Vec<Composition> = merge_by_padding(compositions);
+
+    // A rule holding pieces of several runs was validated one run at a time; check it against all
+    // of them together. An alternation such as `INFO|WARN` admits either run alone but never both.
+    compositions.retain(|composition| {
+        composition
+            .captures_to_verify(model, query)
+            .iter()
+            .all(|(name, value)| fits.matches_query(spec, name, value))
+    });
+
+    compositions.sort();
+    compositions.dedup();
+
+    if compositions.is_empty() {
+        return Composed::Impossible;
+    }
+
+    Composed::Compositions(compositions)
+}
+
+/// How a part is padded when rendered; see [`symbolic_value_of`].
+#[derive(Clone, Copy, Debug)]
+enum Padding {
+    /// Static text, with the padding decided by [`Literal::pad_before`]/[`Literal::pad_after`].
+    Static { before: bool, after: bool },
+    /// A rule, padded wherever the query permits.
+    Rule,
+}
+
+/// One shape part's contribution to a rendered interpretation.
+struct RenderedPart {
+    /// Index into [`ShapeModel::parts`].
+    part: usize,
+    /// The value this part's sub-query will carry.
+    value: Vec<SymbolicChar>,
+    /// How many pieces were merged into it; more than one needs a feasibility check.
+    piece_count: usize,
 }
 
 /// Drops the padding wildcards of a rule capture's `value` that the rule cannot use.
@@ -533,135 +662,6 @@ fn symbolic_value_of(
     }
 
     value
-}
-
-/// Caps composition enumeration.
-#[derive(Clone, Copy, Debug)]
-pub struct ComposeBudget {
-    pub max_compositions: usize,
-}
-
-impl Default for ComposeBudget {
-    fn default() -> Self {
-        Self {
-            // Sized so that a shape which genuinely *has* many decompositions is still answered
-            // here rather than deferred. The engine is not a cheaper way to enumerate the same
-            // answers -- it derives them by walking paths through an intersection, which on such a
-            // shape is far more expensive and can hit its own path timeout. Falling back is only
-            // worthwhile when the engine would do something different, not when it would do the
-            // same thing slowly.
-            //
-            // The HDFS corpus motivates the size: `*INFO*blk*` against the repeated-classpath
-            // shapes yields ~18 000 distinct interpretations, enumerated in ~2s, where the engine
-            // times out.
-            max_compositions: 65_536,
-        }
-    }
-}
-
-/// The result of composing a shape's placements.
-#[derive(Clone, Debug)]
-pub enum Composed {
-    /// No assignment of runs to positions exists: the shape cannot match.
-    Impossible,
-    /// The complete set of decompositions.
-    Compositions(Vec<Composition>),
-    /// The budget was exhausted; the caller must not draw a conclusion.
-    Unknown,
-}
-
-/// Enumerates every composition of `table`'s placements.
-///
-/// Compositions that assign several runs to one rule are verified against that rule before being
-/// returned: [`PlacementTable`] places a run at a time, and a rule that admits each run separately
-/// need not admit them together. Verification lives here, rather than in the caller, so that an
-/// infeasible composition cannot escape.
-///
-/// End-anchoring is read from `query` rather than from the runs, because the runs alone cannot tell
-/// the empty query, which is anchored, from `*`, which is not: neither has any runs.
-#[must_use]
-pub fn compose(
-    spec: &ParsingSpec,
-    model: &ShapeModel,
-    table: &PlacementTable,
-    query: &Query<'_>,
-    fits: &RunFitCache,
-    budget: ComposeBudget,
-) -> Composed {
-    if table.is_impossible() {
-        return Composed::Impossible;
-    }
-
-    let num_runs: usize = table.placements.len();
-    if 0 == num_runs {
-        // With no runs the query constrains nothing (`*`) or everything (the empty query). For `*`
-        // there is exactly one decomposition, the empty one.
-        if !query.anchored_end {
-            return Composed::Compositions(vec![Composition {
-                captures: Vec::new(),
-                literals: Vec::new(),
-            }]);
-        }
-        // The empty query pins *every* part to producing nothing; a part that cannot vanish makes
-        // the match impossible. A rule that can vanish ends up as an empty capture; see
-        // `to_interpretation`.
-        if model.parts.iter().all(ShapePart::can_be_empty) {
-            return Composed::Compositions(vec![Composition {
-                captures: Vec::new(),
-                literals: Vec::new(),
-            }]);
-        }
-        return Composed::Impossible;
-    }
-
-    // Feasibility first, as *bits*. Keeping this separate from enumeration is what bounds memory:
-    // materializing the compositions at every state instead would cost `states x compositions`, and
-    // a shape can have tens of thousands of parts. See [`Reachability`].
-    let reachability: Reachability = Reachability::compute(table, model.parts.len());
-
-    if !reachability.is_reachable(0, 0) {
-        return Composed::Impossible;
-    }
-
-    // Then enumerate, walking only states already known to lead to a complete assignment. Pruning
-    // on `reachability` means every branch entered yields at least one composition, so the work is
-    // proportional to the number of compositions rather than to the search space.
-    let mut compositions: Vec<Composition> = Vec::new();
-    let mut choices: Vec<usize> = Vec::with_capacity(num_runs);
-    if !enumerate(
-        model,
-        table,
-        &reachability,
-        0,
-        0,
-        &mut choices,
-        &mut compositions,
-        budget,
-    ) {
-        return Composed::Unknown;
-    }
-
-    // Compositions differing only in where text sits within static parts are one decomposition.
-    // Merged before verification, which only inspects captures, so it is unaffected.
-    let mut compositions: Vec<Composition> = merge_by_padding(compositions);
-
-    // A rule holding pieces of several runs was validated one run at a time; check it against all
-    // of them together. An alternation such as `INFO|WARN` admits either run alone but never both.
-    compositions.retain(|composition| {
-        composition
-            .captures_to_verify(model, query)
-            .iter()
-            .all(|(name, value)| fits.matches_query(spec, name, value))
-    });
-
-    compositions.sort();
-    compositions.dedup();
-
-    if compositions.is_empty() {
-        return Composed::Impossible;
-    }
-
-    Composed::Compositions(compositions)
 }
 
 /// Depth-first enumeration of compositions, pruned by `reachability`.

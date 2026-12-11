@@ -8,13 +8,6 @@ pub struct Csr<T> {
     edges: Vec<Edge<T>>,
 }
 
-#[derive(Debug, Clone)]
-pub struct Edge<T> {
-    pub source: usize,
-    pub target: usize,
-    pub value: T,
-}
-
 impl<T> Csr<T> {
     // Note: edges not stable w.r.t. iterator.
     pub fn build<I>(num_vertices: usize, get_edges: I) -> Self
@@ -72,4 +65,11 @@ impl<T> std::ops::Index<usize> for Csr<T> {
     fn index(&self, i: usize) -> &Self::Output {
         &self.edges[self.offsets[i]..self.offsets[i + 1]]
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct Edge<T> {
+    pub source: usize,
+    pub target: usize,
+    pub value: T,
 }

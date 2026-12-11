@@ -42,17 +42,6 @@ pub struct Parser {
     dfa_execution: TdfaExecution,
 }
 
-/// Owned data for the current (most recently returned) [`LogEvent`], kept in the parser so that the
-/// memory can be re-used.
-#[derive(Debug, Clone)]
-struct WorkingLogEvent {
-    /// The full text/substring of the input of the log event.
-    message: String,
-    all_matches: Vec<Match>,
-    root_indices: Vec<usize>,
-    leaf_indices: Vec<usize>,
-}
-
 impl Parser {
     pub fn new(spec: Arc<ParsingSpec>) -> Self {
         let lexer: Lexer = Lexer::new(spec.clone());
@@ -236,6 +225,17 @@ impl Parser {
         self.current_log.clear();
         self.seen_header = false;
     }
+}
+
+/// Owned data for the current (most recently returned) [`LogEvent`], kept in the parser so that the
+/// memory can be re-used.
+#[derive(Debug, Clone)]
+struct WorkingLogEvent {
+    /// The full text/substring of the input of the log event.
+    message: String,
+    all_matches: Vec<Match>,
+    root_indices: Vec<usize>,
+    leaf_indices: Vec<usize>,
 }
 
 impl WorkingLogEvent {

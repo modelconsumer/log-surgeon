@@ -6,19 +6,6 @@ use crate::parsing_spec::EncodingIdx;
 use crate::parsing_spec::RuleIdx;
 use crate::utils::utf8::lead_byte_of;
 
-/// Transition target states are stored as 16-bit values; if the MSB is set, the target state is
-/// accepting (has a non-`None` [`FlattenedDfa::accepts_for_rule`], so there are 15 bits for the
-/// target state index.
-///
-/// This lets the hot loop test acceptance with a single load (the transition itself) instead of a
-/// second dependent load into `accepts_for_rule` for every character.
-const ACCEPTING_BIT: u16 = 1 << (u16::BITS - 1);
-const STATE_MASK: u16 = !ACCEPTING_BIT;
-
-const _: () = {
-    assert!(STATE_MASK == i16::MAX as u16);
-};
-
 /// A dense table representation of a DFA (untagged); a "struct of arrays" for improved data
 /// locality accessing transitions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -40,94 +27,14 @@ pub struct FlattenedDfa {
     non_ascii_transitions: Vec<u16>,
 }
 
-/// A leftmost-longest match over all rules, as returned by [`FlattenedDfa::execute_leftmost`].
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub struct LeftmostMatch {
-    pub rule_idx: RuleIdx,
-    pub maybe_encoding_idx: Option<EncodingIdx>,
-    /// Byte offset where the match starts.
-    pub start: usize,
-    /// Byte offset one past the matched text.
-    pub end: usize,
-}
-
-/// Cached memory for [`FlattenedDfa::execute_leftmost`].
-#[derive(Debug, Clone)]
-pub struct LeftmostScratch {
-    /// Live `(start position, state)` threads, sorted by ascending start position.
-    threads: Vec<(usize, u16)>,
-    /// `stamps[s] == next_mark - 1` iff a live thread occupies state `s` at the current position.
-    /// Two threads in the same state at the same position are equivalent, so only the
-    /// earliest-start one is kept (earliest start wins).
-    ///
-    /// `next_mark` only ever increases, so stale entries (from earlier positions or earlier calls)
-    /// never collide with the current position's mark.
-    stamps: Vec<usize>,
-    next_mark: usize,
-}
-
-impl Tdfa {
-    /// Panics if the number of states is greater than [`STATE_MASK`] (`2 ** 15` or approximately
-    /// 32k states as of 2026-10-06).
-    pub fn flatten(&self) -> FlattenedDfa {
-        assert!(
-            self.states.len() <= usize::from(STATE_MASK),
-            "too many DFA states to encode"
-        );
-
-        let mut all_intervals: Vec<Interval<u32>> = self.all_intervals();
-
-        all_intervals.retain(|interval| interval.end() >= 0x80);
-        if let Some(first) = all_intervals.first_mut() {
-            if first.start() == 0x80 {
-                *first = Interval::new(0x80, first.end());
-            }
-        }
-
-        let mut accepts_for_rule: Vec<Option<(RuleIdx, Option<EncodingIdx>)>> =
-            Vec::with_capacity(self.states.len());
-        let mut ascii_transitions: Vec<u16> = vec![0; self.states.len() * 0x80];
-        let mut non_ascii_transitions: Vec<u16> =
-            Vec::with_capacity(self.states.len() * all_intervals.len());
-
-        let encode = |target: usize| -> u16 {
-            let state: u16 = u16::try_from(target).unwrap();
-            if self.states[target].accepting_rule.is_some() {
-                state | ACCEPTING_BIT
-            } else {
-                state
-            }
-        };
-
-        for (state_index, state) in self.states.iter().enumerate() {
-            accepts_for_rule.push(state.accepting_rule);
-            let base: usize = state_index * 0x80;
-            for i in 0..0x80usize {
-                if let Some(transition) = state.transitions.lookup(u32::try_from(i).unwrap()) {
-                    assert_ne!(transition.target, 0);
-                    ascii_transitions[base + i] = encode(transition.target);
-                }
-            }
-            for &interval in all_intervals.iter() {
-                if let Some(transition) = state.transitions.lookup(interval.start()) {
-                    assert_ne!(transition.target, 0);
-                    non_ascii_transitions.push(encode(transition.target));
-                } else {
-                    non_ascii_transitions.push(0);
-                }
-            }
-        }
-
-        FlattenedDfa {
-            all_intervals,
-            accepts_for_rule,
-            ascii_transitions,
-            non_ascii_transitions,
-        }
-    }
-}
-
 impl FlattenedDfa {
+    pub const BLANK: Self = Self {
+        all_intervals: Vec::new(),
+        accepts_for_rule: Vec::new(),
+        ascii_transitions: Vec::new(),
+        non_ascii_transitions: Vec::new(),
+    };
+
     /// All bytes that can start a match when the lookbehind character is `lookbehind` (the
     /// "startable" byte set for the prefilters of design B; exact).
     ///
@@ -174,13 +81,6 @@ impl FlattenedDfa {
         out.dedup();
         out
     }
-
-    pub const BLANK: Self = Self {
-        all_intervals: Vec::new(),
-        accepts_for_rule: Vec::new(),
-        ascii_transitions: Vec::new(),
-        non_ascii_transitions: Vec::new(),
-    };
 
     pub fn execute<'input>(
         &self,
@@ -562,6 +462,39 @@ impl FlattenedDfa {
     }
 }
 
+impl FlattenedDfa {
+    /// A reusable scratch for [`FlattenedDfa::execute_leftmost`], sized to this DFA.
+    pub fn leftmost_scratch(&self) -> LeftmostScratch {
+        LeftmostScratch::new(self.ascii_transitions.len() / 0x80)
+    }
+}
+
+/// A leftmost-longest match over all rules, as returned by [`FlattenedDfa::execute_leftmost`].
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct LeftmostMatch {
+    pub rule_idx: RuleIdx,
+    pub maybe_encoding_idx: Option<EncodingIdx>,
+    /// Byte offset where the match starts.
+    pub start: usize,
+    /// Byte offset one past the matched text.
+    pub end: usize,
+}
+
+/// Cached memory for [`FlattenedDfa::execute_leftmost`].
+#[derive(Debug, Clone)]
+pub struct LeftmostScratch {
+    /// Live `(start position, state)` threads, sorted by ascending start position.
+    threads: Vec<(usize, u16)>,
+    /// `stamps[s] == next_mark - 1` iff a live thread occupies state `s` at the current position.
+    /// Two threads in the same state at the same position are equivalent, so only the
+    /// earliest-start one is kept (earliest start wins).
+    ///
+    /// `next_mark` only ever increases, so stale entries (from earlier positions or earlier calls)
+    /// never collide with the current position's mark.
+    stamps: Vec<usize>,
+    next_mark: usize,
+}
+
 impl LeftmostScratch {
     fn new(states: usize) -> Self {
         Self {
@@ -572,12 +505,79 @@ impl LeftmostScratch {
     }
 }
 
-impl FlattenedDfa {
-    /// A reusable scratch for [`FlattenedDfa::execute_leftmost`], sized to this DFA.
-    pub fn leftmost_scratch(&self) -> LeftmostScratch {
-        LeftmostScratch::new(self.ascii_transitions.len() / 0x80)
+impl Tdfa {
+    /// Panics if the number of states is greater than [`STATE_MASK`] (`2 ** 15` or approximately
+    /// 32k states as of 2026-10-06).
+    pub fn flatten(&self) -> FlattenedDfa {
+        assert!(
+            self.states.len() <= usize::from(STATE_MASK),
+            "too many DFA states to encode"
+        );
+
+        let mut all_intervals: Vec<Interval<u32>> = self.all_intervals();
+
+        all_intervals.retain(|interval| interval.end() >= 0x80);
+        if let Some(first) = all_intervals.first_mut() {
+            if first.start() == 0x80 {
+                *first = Interval::new(0x80, first.end());
+            }
+        }
+
+        let mut accepts_for_rule: Vec<Option<(RuleIdx, Option<EncodingIdx>)>> =
+            Vec::with_capacity(self.states.len());
+        let mut ascii_transitions: Vec<u16> = vec![0; self.states.len() * 0x80];
+        let mut non_ascii_transitions: Vec<u16> =
+            Vec::with_capacity(self.states.len() * all_intervals.len());
+
+        let encode = |target: usize| -> u16 {
+            let state: u16 = u16::try_from(target).unwrap();
+            if self.states[target].accepting_rule.is_some() {
+                state | ACCEPTING_BIT
+            } else {
+                state
+            }
+        };
+
+        for (state_index, state) in self.states.iter().enumerate() {
+            accepts_for_rule.push(state.accepting_rule);
+            let base: usize = state_index * 0x80;
+            for i in 0..0x80usize {
+                if let Some(transition) = state.transitions.lookup(u32::try_from(i).unwrap()) {
+                    assert_ne!(transition.target, 0);
+                    ascii_transitions[base + i] = encode(transition.target);
+                }
+            }
+            for &interval in all_intervals.iter() {
+                if let Some(transition) = state.transitions.lookup(interval.start()) {
+                    assert_ne!(transition.target, 0);
+                    non_ascii_transitions.push(encode(transition.target));
+                } else {
+                    non_ascii_transitions.push(0);
+                }
+            }
+        }
+
+        FlattenedDfa {
+            all_intervals,
+            accepts_for_rule,
+            ascii_transitions,
+            non_ascii_transitions,
+        }
     }
 }
+
+/// Transition target states are stored as 16-bit values; if the MSB is set, the target state is
+/// accepting (has a non-`None` [`FlattenedDfa::accepts_for_rule`], so there are 15 bits for the
+/// target state index.
+///
+/// This lets the hot loop test acceptance with a single load (the transition itself) instead of a
+/// second dependent load into `accepts_for_rule` for every character.
+const ACCEPTING_BIT: u16 = 1 << (u16::BITS - 1);
+const STATE_MASK: u16 = !ACCEPTING_BIT;
+
+const _: () = {
+    assert!(STATE_MASK == i16::MAX as u16);
+};
 
 /// Split the scalar range `[lo, hi]` into `(lo, hi, utf8_len)` sub-ranges of uniform UTF-8 length,
 /// skipping the surrogate range 0xD800..=0xDFFF. Lead-byte ranges stay contiguous across that gap

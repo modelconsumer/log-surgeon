@@ -1,5 +1,31 @@
 use super::*;
 
+/// The new value simply replaces the existing one; used to produce adjacent equal values.
+struct PolicyOverwrite;
+
+impl<T> Policy<T> for PolicyOverwrite {
+    fn combine(&mut self, existing: &mut T, new: T) {
+        *existing = new;
+    }
+}
+
+/// A trivial deterministic xorshift generator, so the randomized tests below reproduce exactly
+/// without pulling in a dependency.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, bound: u32) -> u32 {
+        u32::try_from(self.next() % u64::from(bound)).unwrap()
+    }
+}
+
 #[test]
 fn complement_of_nothing_is_everything() {
     let complement: Vec<Interval<u32>> = Interval::complement(&mut []);
@@ -467,32 +493,6 @@ fn randomized_coalesce_preserves_lookups() {
                 tree.intervals
             );
         }
-    }
-}
-
-/// The new value simply replaces the existing one; used to produce adjacent equal values.
-struct PolicyOverwrite;
-
-impl<T> Policy<T> for PolicyOverwrite {
-    fn combine(&mut self, existing: &mut T, new: T) {
-        *existing = new;
-    }
-}
-
-/// A trivial deterministic xorshift generator, so the randomized tests below reproduce exactly
-/// without pulling in a dependency.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn below(&mut self, bound: u32) -> u32 {
-        u32::try_from(self.next() % u64::from(bound)).unwrap()
     }
 }
 

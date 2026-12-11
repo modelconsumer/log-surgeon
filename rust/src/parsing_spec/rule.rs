@@ -12,6 +12,27 @@ use crate::regex::Regex;
 #[repr(transparent)]
 pub struct RuleIdx(NonZero<u16>);
 
+impl RuleIdx {
+    /// cbindgen:ignore
+    pub const NIL: Self = Self(NonZero::<u16>::MAX);
+
+    pub const fn new(idx: NonZero<u16>) -> Self {
+        Self(idx)
+    }
+}
+
+impl From<NonZero<u16>> for RuleIdx {
+    fn from(rule_idx: NonZero<u16>) -> Self {
+        Self(rule_idx)
+    }
+}
+
+impl std::fmt::Display for RuleIdx {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(fmt)
+    }
+}
+
 /// A handle to a [`Regex::Capture`] within a rule.
 ///
 /// A capture ID is local to its root rule, so both are needed to resolve one; see
@@ -43,90 +64,6 @@ pub struct RootRule {
     pub rule_info: Vec<RuleInfo>,
 
     pub dfa: Tdfa,
-}
-
-impl Eq for RootRule {}
-
-impl PartialEq for RootRule {
-    fn eq(&self, other: &Self) -> bool {
-        (self.idx, &self.name, self.priority, &self.regex)
-            .cmp(&(other.idx, &other.name, other.priority, &other.regex))
-            .is_eq()
-    }
-}
-
-/// The metadata of a (root or sub-) rule, i.e. of the corresponding [`Regex::Capture`].
-///
-/// The root rule/capture has id `0` and is its own parent.
-#[derive(Debug, Clone, Eq, PartialEq)]
-pub struct RuleInfo {
-    pub root_idx: RuleIdx,
-
-    /// The capture ID of this (sub-)rule within `root_idx`; see [`CaptureRef`].
-    pub id: u16,
-    /// The name as written in the pattern.
-    pub name: Arc<str>,
-    /// ID of the parent capture; `0` for the root rule (which is its own parent).
-    pub parent_id: u16,
-    /// Total number of nested captures (recursively/arbitrarily deep); `0` iff this is a "leaf"
-    /// capture.
-    pub descendants: u16,
-
-    /// Qualified name w.r.t captures including the leading dot; a top-level capture is ".a", a
-    /// second-level capture is ".a.b".
-    pub qualified_name: Arc<str>,
-    /// Qualified name including the root rule, e.g. "root.a.b".
-    pub fully_qualified_name: Arc<str>,
-}
-
-impl std::ops::Index<Option<NonZero<u16>>> for RootRule {
-    type Output = RuleInfo;
-
-    fn index(&self, i: Option<NonZero<u16>>) -> &Self::Output {
-        let i: usize = usize::from(i.map_or(0, NonZero::get));
-        &self.rule_info[i]
-    }
-}
-
-impl std::ops::Index<u16> for RootRule {
-    type Output = RuleInfo;
-
-    fn index(&self, i: u16) -> &Self::Output {
-        &self.rule_info[usize::from(i)]
-    }
-}
-
-impl RuleIdx {
-    /// cbindgen:ignore
-    pub const NIL: Self = Self(NonZero::<u16>::MAX);
-
-    pub const fn new(idx: NonZero<u16>) -> Self {
-        Self(idx)
-    }
-}
-
-impl From<RuleIdx> for NonZero<u16> {
-    fn from(rule_idx: RuleIdx) -> Self {
-        rule_idx.0
-    }
-}
-
-impl From<RuleIdx> for u16 {
-    fn from(rule_idx: RuleIdx) -> Self {
-        rule_idx.0.get()
-    }
-}
-
-impl From<NonZero<u16>> for RuleIdx {
-    fn from(rule_idx: NonZero<u16>) -> Self {
-        Self(rule_idx)
-    }
-}
-
-impl std::fmt::Display for RuleIdx {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(fmt)
-    }
 }
 
 impl RootRule {
@@ -205,6 +142,69 @@ impl RootRule {
         // Always has itself as the $0$th `RuleInfo`.
         self.rule_info.len() > 1
     }
+}
+
+impl Eq for RootRule {}
+
+impl From<RuleIdx> for NonZero<u16> {
+    fn from(rule_idx: RuleIdx) -> Self {
+        rule_idx.0
+    }
+}
+
+impl From<RuleIdx> for u16 {
+    fn from(rule_idx: RuleIdx) -> Self {
+        rule_idx.0.get()
+    }
+}
+
+impl PartialEq for RootRule {
+    fn eq(&self, other: &Self) -> bool {
+        (self.idx, &self.name, self.priority, &self.regex)
+            .cmp(&(other.idx, &other.name, other.priority, &other.regex))
+            .is_eq()
+    }
+}
+
+impl std::ops::Index<Option<NonZero<u16>>> for RootRule {
+    type Output = RuleInfo;
+
+    fn index(&self, i: Option<NonZero<u16>>) -> &Self::Output {
+        let i: usize = usize::from(i.map_or(0, NonZero::get));
+        &self.rule_info[i]
+    }
+}
+
+impl std::ops::Index<u16> for RootRule {
+    type Output = RuleInfo;
+
+    fn index(&self, i: u16) -> &Self::Output {
+        &self.rule_info[usize::from(i)]
+    }
+}
+
+/// The metadata of a (root or sub-) rule, i.e. of the corresponding [`Regex::Capture`].
+///
+/// The root rule/capture has id `0` and is its own parent.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct RuleInfo {
+    pub root_idx: RuleIdx,
+
+    /// The capture ID of this (sub-)rule within `root_idx`; see [`CaptureRef`].
+    pub id: u16,
+    /// The name as written in the pattern.
+    pub name: Arc<str>,
+    /// ID of the parent capture; `0` for the root rule (which is its own parent).
+    pub parent_id: u16,
+    /// Total number of nested captures (recursively/arbitrarily deep); `0` iff this is a "leaf"
+    /// capture.
+    pub descendants: u16,
+
+    /// Qualified name w.r.t captures including the leading dot; a top-level capture is ".a", a
+    /// second-level capture is ".a.b".
+    pub qualified_name: Arc<str>,
+    /// Qualified name including the root rule, e.g. "root.a.b".
+    pub fully_qualified_name: Arc<str>,
 }
 
 impl RuleInfo {

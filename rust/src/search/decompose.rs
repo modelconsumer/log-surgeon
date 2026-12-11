@@ -76,12 +76,6 @@ use crate::regex::Regex;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Charset(IntervalTree<u32, ()>);
 
-impl Default for Charset {
-    fn default() -> Self {
-        Self::empty()
-    }
-}
-
 impl Charset {
     /// The empty set.
     #[must_use]
@@ -194,6 +188,12 @@ impl Charset {
             },
             Regex::Placeholder { item, .. } => self.add_regex(item),
         }
+    }
+}
+
+impl Default for Charset {
+    fn default() -> Self {
+        Self::empty()
     }
 }
 

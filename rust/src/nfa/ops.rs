@@ -19,6 +19,23 @@ struct StatePair<'a> {
     states: (NfaIdx, NfaIdx),
 }
 
+impl<'a> StatePair<'a> {
+    fn new(nfa1: &'a Tnfa, nfa2: &'a Tnfa, state1: NfaIdx, state2: NfaIdx) -> Self {
+        Self {
+            nfas: (nfa1, nfa2),
+            states: (state1, state2),
+        }
+    }
+
+    fn state1(&self) -> &NfaState {
+        &self.nfas.0[self.states.0]
+    }
+
+    fn state2(&self) -> &NfaState {
+        &self.nfas.1[self.states.1]
+    }
+}
+
 impl Eq for StatePair<'_> {}
 
 impl Ord for StatePair<'_> {
@@ -30,12 +47,6 @@ impl Ord for StatePair<'_> {
 impl PartialEq for StatePair<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.cmp(other).is_eq()
-    }
-}
-
-impl PartialOrd for StatePair<'_> {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
     }
 }
 
@@ -450,19 +461,8 @@ impl NfaState {
     }
 }
 
-impl<'a> StatePair<'a> {
-    fn new(nfa1: &'a Tnfa, nfa2: &'a Tnfa, state1: NfaIdx, state2: NfaIdx) -> Self {
-        Self {
-            nfas: (nfa1, nfa2),
-            states: (state1, state2),
-        }
-    }
-
-    fn state1(&self) -> &NfaState {
-        &self.nfas.0[self.states.0]
-    }
-
-    fn state2(&self) -> &NfaState {
-        &self.nfas.1[self.states.1]
+impl PartialOrd for StatePair<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
     }
 }

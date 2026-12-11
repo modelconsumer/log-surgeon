@@ -34,54 +34,6 @@ struct PyParser {
     debug: bool,
 }
 
-#[pyclass(name = "LogEvent", frozen)]
-struct PyLogEvent {
-    /// Shared with each contained [`PyMatch`] so both can lazily synthesize their Python strings
-    /// without copying the full message per match.
-    message: Arc<str>,
-    /// The lazily synthesized message as a Python string.
-    message_cached: PyOnceLock<Py<PyString>>,
-    #[pyo3(get)]
-    leaf_matches: Py<PyList>,
-    #[pyo3(get)]
-    non_leaf_matches: Py<PyList>,
-    #[pyo3(get)]
-    root_matches: Py<PyList>,
-    #[pyo3(get)]
-    all_matches: Py<PyList>,
-}
-
-#[pyclass(name = "Match", frozen)]
-struct PyMatch {
-    #[pyo3(get)]
-    root_rule_id: Py<PyInt>,
-    /// Capture ID within [`RuleInfo`](crate::parsing_spec::RuleInfo); `0` iff this match is a root
-    /// rule.
-    #[pyo3(get)]
-    sub_rule_id: Py<PyInt>,
-
-    #[pyo3(get, name = "parent")]
-    maybe_parent: Option<Py<PyMatch>>,
-
-    /// Byte range of this match within [`Self::message`].
-    range: Range<usize>,
-    /// Shared with the owning [`PyLogEvent`] so both can lazily synthesize their Python strings
-    /// without copying the full message per match.
-    message: Arc<str>,
-    /// The lazily synthesized match text as a Python string.
-    text_cached: PyOnceLock<Py<PyString>>,
-
-    /// Non-qualified name of this match.
-    #[pyo3(get)]
-    name: Py<PyString>,
-    /// Fully-qualified name of this match.
-    #[pyo3(get)]
-    fully_qualified_name: Py<PyString>,
-
-    #[pyo3(get)]
-    is_leaf: bool,
-}
-
 #[pymethods]
 impl PyParser {
     #[new]
@@ -256,6 +208,23 @@ impl PyParser {
     }
 }
 
+#[pyclass(name = "LogEvent", frozen)]
+struct PyLogEvent {
+    /// Shared with each contained [`PyMatch`] so both can lazily synthesize their Python strings
+    /// without copying the full message per match.
+    message: Arc<str>,
+    /// The lazily synthesized message as a Python string.
+    message_cached: PyOnceLock<Py<PyString>>,
+    #[pyo3(get)]
+    leaf_matches: Py<PyList>,
+    #[pyo3(get)]
+    non_leaf_matches: Py<PyList>,
+    #[pyo3(get)]
+    root_matches: Py<PyList>,
+    #[pyo3(get)]
+    all_matches: Py<PyList>,
+}
+
 #[pymethods]
 impl PyLogEvent {
     #[getter]
@@ -288,6 +257,37 @@ impl std::fmt::Debug for PyLogEvent {
             .field("all_matches", &self.all_matches)
             .finish()
     }
+}
+
+#[pyclass(name = "Match", frozen)]
+struct PyMatch {
+    #[pyo3(get)]
+    root_rule_id: Py<PyInt>,
+    /// Capture ID within [`RuleInfo`](crate::parsing_spec::RuleInfo); `0` iff this match is a root
+    /// rule.
+    #[pyo3(get)]
+    sub_rule_id: Py<PyInt>,
+
+    #[pyo3(get, name = "parent")]
+    maybe_parent: Option<Py<PyMatch>>,
+
+    /// Byte range of this match within [`Self::message`].
+    range: Range<usize>,
+    /// Shared with the owning [`PyLogEvent`] so both can lazily synthesize their Python strings
+    /// without copying the full message per match.
+    message: Arc<str>,
+    /// The lazily synthesized match text as a Python string.
+    text_cached: PyOnceLock<Py<PyString>>,
+
+    /// Non-qualified name of this match.
+    #[pyo3(get)]
+    name: Py<PyString>,
+    /// Fully-qualified name of this match.
+    #[pyo3(get)]
+    fully_qualified_name: Py<PyString>,
+
+    #[pyo3(get)]
+    is_leaf: bool,
 }
 
 #[pymethods]

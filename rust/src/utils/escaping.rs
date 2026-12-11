@@ -16,18 +16,6 @@ pub struct Escaped {
     ch: char,
 }
 
-#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-pub enum InvalidEscape {
-    /// Reached EOF after the escaping backslash (empty input).
-    Eof,
-    /// Malformed Unicode code point (as hexadecimal digit pairs).
-    MalformedCodePoint,
-    /// Unknown escape control character.
-    Unknown(char),
-    /// Invalid Unicode code point.
-    BadCodePoint(u32),
-}
-
 impl Escaped {
     /// Construct a new `Escaped` value.
     pub fn escape(ch: char) -> Self {
@@ -141,6 +129,18 @@ impl std::fmt::Display for Escaped {
         write!(fmt, "{code_point:0width$x}")?;
         fmt.write_char('}')
     }
+}
+
+#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+pub enum InvalidEscape {
+    /// Reached EOF after the escaping backslash (empty input).
+    Eof,
+    /// Malformed Unicode code point (as hexadecimal digit pairs).
+    MalformedCodePoint,
+    /// Unknown escape control character.
+    Unknown(char),
+    /// Invalid Unicode code point.
+    BadCodePoint(u32),
 }
 
 fn parse_hex_digit_pair(chars: &mut Chars<'_>) -> Option<u32> {

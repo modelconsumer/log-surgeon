@@ -12,77 +12,6 @@
 
 use std::iter::FusedIterator;
 
-/// Decode the UTF-8 scalar at the start of `bytes`, returning it with its length in bytes.
-///
-/// Only a single scalar (at most 4 bytes) is examined, so the cost does not depend on
-/// `bytes.len()`.
-///
-/// # Panics
-///
-/// Panics if `bytes` is empty, or if its leading bytes are not a well-formed UTF-8 scalar.
-#[inline(always)]
-pub fn decode_scalar(bytes: &[u8]) -> (char, usize) {
-    let Some(&lead): Option<&u8> = bytes.first() else {
-        panic!("cannot decode a UTF-8 scalar from an empty slice");
-    };
-
-    // Fast path: ASCII is a single byte and is always valid UTF-8, so skip validation entirely.
-    // This matters for hot loops over mostly-ASCII text (e.g. the lexer's static-text scan), where
-    // it avoids both the `Utf8Chunks` machinery and the width table.
-    if lead < 0x80 {
-        return (char::from(lead), 1);
-    }
-
-    decode_scalar_non_ascii(bytes)
-}
-
-/// The non-ASCII half of [`decode_scalar`], kept out-of-line and marked cold so that the ASCII fast
-/// path stays small and its surrounding hot loop is laid out without this code in the way.
-#[cold]
-#[inline(never)]
-fn decode_scalar_non_ascii(bytes: &[u8]) -> (char, usize) {
-    let lead: u8 = bytes[0];
-
-    // The length of the scalar, from the structural length prefix of the lead byte:
-    //
-    //     0xxxxxxx -> 1,  110xxxxx -> 2,  1110xxxx -> 3,  11110xxx -> 4
-    //
-    // This is an upper bound. RFC 3629 forbids some sequences that this structural encoding admits
-    // -- `C0`/`C1` (overlong 2-byte), `F5`-`F7` (above U+10FFFF), and `F8`-`FF` (never a lead byte)
-    // -- but every well-formed sequence has exactly this length and no continuation byte is ever a
-    // lead, so the window below is never shorter than the scalar it must contain. `Utf8Chunks`, not
-    // this table, remains the single authority on validity.
-    let width: usize = match lead {
-        0xC0..=0xDF => 2,
-        0xE0..=0xEF => 3,
-        0xF0..=0xF7 => 4,
-        _ => 1,
-    };
-
-    let mut chunks = bytes[..usize::min(width, bytes.len())].utf8_chunks();
-    let chunk = chunks.next().unwrap();
-    assert!(
-        chunk.invalid().is_empty(),
-        "invalid UTF-8 at start of input: {:?}",
-        chunk.invalid()
-    );
-    let ch: char = chunk.valid().chars().next().unwrap();
-    (ch, ch.len_utf8())
-}
-
-/// The lead byte of the UTF-8 encoding of `ch` (ASCII included).
-///
-/// `utf8_len` must be `ch.len_utf8()`, i.e. the width of the encoding `ch` takes in [`str`]; it
-/// selects which of the (at most four) encoding bytes is the lead.
-pub(crate) fn lead_byte_of(ch: u32, utf8_len: usize) -> u8 {
-    match utf8_len {
-        1 => u8::try_from(ch).unwrap(),
-        2 => 0xC0 | u8::try_from(ch >> 6).unwrap(),
-        3 => 0xE0 | u8::try_from(ch >> 12).unwrap(),
-        _ => 0xF0 | u8::try_from(ch >> 18).unwrap(),
-    }
-}
-
 /// A lazy iterator over the UTF-8 scalars of a byte slice, panicking on invalid UTF-8.
 ///
 /// Unlike [`Chars`](core::str::Chars), this accepts a raw `&[u8]`. Each call to [`Iterator::next`]
@@ -144,6 +73,77 @@ impl DoubleEndedIterator for Utf8Chars<'_> {
 }
 
 impl FusedIterator for Utf8Chars<'_> {}
+
+/// Decode the UTF-8 scalar at the start of `bytes`, returning it with its length in bytes.
+///
+/// Only a single scalar (at most 4 bytes) is examined, so the cost does not depend on
+/// `bytes.len()`.
+///
+/// # Panics
+///
+/// Panics if `bytes` is empty, or if its leading bytes are not a well-formed UTF-8 scalar.
+#[inline(always)]
+pub fn decode_scalar(bytes: &[u8]) -> (char, usize) {
+    let Some(&lead): Option<&u8> = bytes.first() else {
+        panic!("cannot decode a UTF-8 scalar from an empty slice");
+    };
+
+    // Fast path: ASCII is a single byte and is always valid UTF-8, so skip validation entirely.
+    // This matters for hot loops over mostly-ASCII text (e.g. the lexer's static-text scan), where
+    // it avoids both the `Utf8Chunks` machinery and the width table.
+    if lead < 0x80 {
+        return (char::from(lead), 1);
+    }
+
+    decode_scalar_non_ascii(bytes)
+}
+
+/// The lead byte of the UTF-8 encoding of `ch` (ASCII included).
+///
+/// `utf8_len` must be `ch.len_utf8()`, i.e. the width of the encoding `ch` takes in [`str`]; it
+/// selects which of the (at most four) encoding bytes is the lead.
+pub(crate) fn lead_byte_of(ch: u32, utf8_len: usize) -> u8 {
+    match utf8_len {
+        1 => u8::try_from(ch).unwrap(),
+        2 => 0xC0 | u8::try_from(ch >> 6).unwrap(),
+        3 => 0xE0 | u8::try_from(ch >> 12).unwrap(),
+        _ => 0xF0 | u8::try_from(ch >> 18).unwrap(),
+    }
+}
+
+/// The non-ASCII half of [`decode_scalar`], kept out-of-line and marked cold so that the ASCII fast
+/// path stays small and its surrounding hot loop is laid out without this code in the way.
+#[cold]
+#[inline(never)]
+fn decode_scalar_non_ascii(bytes: &[u8]) -> (char, usize) {
+    let lead: u8 = bytes[0];
+
+    // The length of the scalar, from the structural length prefix of the lead byte:
+    //
+    //     0xxxxxxx -> 1,  110xxxxx -> 2,  1110xxxx -> 3,  11110xxx -> 4
+    //
+    // This is an upper bound. RFC 3629 forbids some sequences that this structural encoding admits
+    // -- `C0`/`C1` (overlong 2-byte), `F5`-`F7` (above U+10FFFF), and `F8`-`FF` (never a lead byte)
+    // -- but every well-formed sequence has exactly this length and no continuation byte is ever a
+    // lead, so the window below is never shorter than the scalar it must contain. `Utf8Chunks`, not
+    // this table, remains the single authority on validity.
+    let width: usize = match lead {
+        0xC0..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        0xF0..=0xF7 => 4,
+        _ => 1,
+    };
+
+    let mut chunks = bytes[..usize::min(width, bytes.len())].utf8_chunks();
+    let chunk = chunks.next().unwrap();
+    assert!(
+        chunk.invalid().is_empty(),
+        "invalid UTF-8 at start of input: {:?}",
+        chunk.invalid()
+    );
+    let ch: char = chunk.valid().chars().next().unwrap();
+    (ch, ch.len_utf8())
+}
 
 #[cfg(test)]
 mod test {

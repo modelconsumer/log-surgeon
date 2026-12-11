@@ -55,143 +55,6 @@ pub struct Tdfa {
     pub number_of_registers: usize,
 }
 
-/// Captures are unbounded; e.g. with the regex `(?<digit>[0-9]+)*`, so this struct caches memory
-/// for [`Tdfa::execute_with_captures`].
-#[derive(Debug, Clone)]
-pub struct TdfaExecution {
-    pub captures: Vec<MatchedCapture>,
-    registers: Vec<Option<NonZero<usize>>>,
-    prefix_tree: PrefixTree,
-    // Reused scratch for replaying the winning path in (byte offset, closure ordinal) order.
-    events: Vec<(usize, usize, usize)>, // (offset, ordinal, tag index)
-    open_captures: Vec<usize>,
-    num_tags: usize,
-}
-
-#[derive(Debug)]
-pub struct MatchedRule<'input> {
-    pub rule_idx: RuleIdx,
-    pub maybe_encoding_idx: Option<EncodingIdx>,
-    pub lexeme: &'input str,
-}
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub struct MatchedCapture {
-    pub rule_idx: RuleIdx,
-    pub capture_id: NonZero<u16>,
-    pub maybe_encoding_idx: Option<EncodingIdx>,
-    pub parent_id: Option<NonZero<u16>>,
-    pub parent_index: usize,
-    pub is_leaf: bool,
-    /// Relative to root [`MatchedRule`]'s lexeme.
-    pub range: Range<usize>,
-}
-
-#[derive(Debug, Clone)]
-struct DfaState {
-    kernel: Kernel,
-    transitions: IntervalTree<u32, Transition>,
-    /// If this is a final state (the kernel contains an accepting NFA state), the rule that this
-    /// state has matched for.
-    accepting_rule: Option<(RuleIdx, Option<EncodingIdx>)>,
-    /// Register operations upon finalizing a match (if applicable); copy to the final registers.
-    final_operations: Vec<RegisterOperation>,
-    /// Cache/combined map from this state's configurations of "register -> which tag it holds".
-    /// Present for debugging.
-    tag_for_register: BTreeMap<usize, CaptureTag>,
-    /// We cache the outgoing transitions for the first so many "common" characters; ASCII is most
-    /// common and happens to be the first 0x80 unicode code points. However, the cache size can be
-    /// changed here without touching the rest of the code. Of course, in practice, the cache is
-    /// presumed to be much much smaller than the full range of unicode code points; but technically
-    /// the code should work for any value here (comments in the relevant parts of the
-    /// implementation explain why).
-    ascii_cache: [Transition; 0x80],
-}
-
-/// In untagged DFA, the kernel of a DFA state is simply the set of corresponding NFA states; all
-/// other information, including state transitions, are derived from the kernel. In tagged TDFA, the
-/// kernel of a TDFA state is a set of corresponding [`Configuration`]s.
-///
-/// Conceptually, a kernel may more accurately be represented using
-/// `BTreeMap<NfaIdx, Configuration>`; an NFA state should not show up more than once in a kernel,
-/// since:
-///
-/// 1. by construction, distinct NFA states have distinct "next states" on non-epsilon transitions,
-///     so [`Kernel::step_on_intervals`] always "lands on" a list of distinct NFA states, and
-/// 2. the [`Tdfa::epsilon_closure`] procedure (using a depth-first search) only saves the first
-///     path of NFA states reachable through epsilon transitions.
-///
-/// However, both of the aforementioned procedures operate more naturally on a list of
-/// `Configuration`s, and `Vec<Configuration>` naturally has better memory locality.
-#[derive(Debug, Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]
-struct Kernel(Vec<Configuration>);
-
-/// A "configuration" is essentially an augmented NFA state (as documented per field).
-#[derive(Debug, Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]
-struct Configuration {
-    nfa_state: NfaIdx,
-    /// A mapping "tag (by ID/index) -> register"; answers "which register holds this tag?".
-    register_for_tag: Vec<usize>,
-    /// Sequence of tags accumulated to reach this state during [`Tdfa::epsilon_closure`]
-    /// (corresponding to the execution of positive/negative tags during NFA simulation).
-    tag_path_in_closure: Vec<(CaptureTag, SymbolicPosition)>,
-}
-
-#[derive(Debug, Clone, Eq, PartialEq)]
-struct Transition {
-    /// `usize::MAX` is used as an "invalid/empty" marker value. See [`NfaIdx`] for a note on why
-    /// this is "safe".
-    target: usize,
-    operations: Vec<RegisterOperation>,
-}
-
-/// Compared to the paper, we factor out the source and destination of a register operation.
-#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
-struct RegisterOperation {
-    destination: usize,
-    source: usize,
-    action: RegisterAction,
-}
-
-/// "Right hand side" of a register operation:
-///
-/// - "**set**" register to `Current` or `Nil`. Used for single value tags; not relevant since we
-///     treat every tag/capture as (possibly) multi-valued.
-/// - "**copy**" from [`RegisterOperation::source`].
-/// - copy from [`RegisterOperation::source`] and "**append**" `history`. Used for multi-value tags.
-#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
-enum RegisterAction {
-    CopyFrom,
-    /// Indices in the full tag path, not just this tag's history. These preserve the relative order
-    /// of events for different tags at the same lexeme position.
-    Append(Arc<[usize]>),
-}
-
-#[derive(Debug, Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
-enum SymbolicPosition {
-    Current,
-    Nil,
-}
-
-#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
-struct PrefixTree {
-    nodes: Vec<PrefixTreeNode>,
-}
-
-#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-struct PrefixTreeNode {
-    maybe_predecessor: Option<NonZero<usize>>,
-    lexeme_position: usize,
-    ordinal: usize,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct BackupState {
-    rule_idx: RuleIdx,
-    maybe_encoding_idx: Option<EncodingIdx>,
-    consumed: usize,
-}
-
 impl Tdfa {
     pub const BLANK: Self = Self {
         states: Vec::new(),
@@ -1044,22 +907,17 @@ impl Tdfa {
     }
 }
 
-impl DfaState {
-    fn initialize_ascii_cache(&mut self) {
-        for (i, cached_transition) in self.ascii_cache.iter_mut().enumerate() {
-            // It doesn't matter whether this is a (lossless) upcast (`usize::BITS <= u32::BITS`) or
-            // (lossy) downcast (`usize::BITS > u32::BITS`). A lossless cast is necessarily
-            // harmless, and a lossy downcast simply means the cache contains more slots than
-            // necessary, which won't be touched during simulation/lexing.
-            if let Some(transition) = self.transitions.lookup(i as u32) {
-                *cached_transition = transition.clone();
-            }
-        }
-    }
-
-    fn default_ascii_cache() -> [Transition; 0x80] {
-        std::array::from_fn(|_| Transition::invalid())
-    }
+/// Captures are unbounded; e.g. with the regex `(?<digit>[0-9]+)*`, so this struct caches memory
+/// for [`Tdfa::execute_with_captures`].
+#[derive(Debug, Clone)]
+pub struct TdfaExecution {
+    pub captures: Vec<MatchedCapture>,
+    registers: Vec<Option<NonZero<usize>>>,
+    prefix_tree: PrefixTree,
+    // Reused scratch for replaying the winning path in (byte offset, closure ordinal) order.
+    events: Vec<(usize, usize, usize)>, // (offset, ordinal, tag index)
+    open_captures: Vec<usize>,
+    num_tags: usize,
 }
 
 impl TdfaExecution {
@@ -1085,6 +943,82 @@ impl TdfaExecution {
         // self.registers[..].fill(None);
     }
 }
+
+#[derive(Debug)]
+pub struct MatchedRule<'input> {
+    pub rule_idx: RuleIdx,
+    pub maybe_encoding_idx: Option<EncodingIdx>,
+    pub lexeme: &'input str,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct MatchedCapture {
+    pub rule_idx: RuleIdx,
+    pub capture_id: NonZero<u16>,
+    pub maybe_encoding_idx: Option<EncodingIdx>,
+    pub parent_id: Option<NonZero<u16>>,
+    pub parent_index: usize,
+    pub is_leaf: bool,
+    /// Relative to root [`MatchedRule`]'s lexeme.
+    pub range: Range<usize>,
+}
+
+#[derive(Debug, Clone)]
+struct DfaState {
+    kernel: Kernel,
+    transitions: IntervalTree<u32, Transition>,
+    /// If this is a final state (the kernel contains an accepting NFA state), the rule that this
+    /// state has matched for.
+    accepting_rule: Option<(RuleIdx, Option<EncodingIdx>)>,
+    /// Register operations upon finalizing a match (if applicable); copy to the final registers.
+    final_operations: Vec<RegisterOperation>,
+    /// Cache/combined map from this state's configurations of "register -> which tag it holds".
+    /// Present for debugging.
+    tag_for_register: BTreeMap<usize, CaptureTag>,
+    /// We cache the outgoing transitions for the first so many "common" characters; ASCII is most
+    /// common and happens to be the first 0x80 unicode code points. However, the cache size can be
+    /// changed here without touching the rest of the code. Of course, in practice, the cache is
+    /// presumed to be much much smaller than the full range of unicode code points; but technically
+    /// the code should work for any value here (comments in the relevant parts of the
+    /// implementation explain why).
+    ascii_cache: [Transition; 0x80],
+}
+
+impl DfaState {
+    fn initialize_ascii_cache(&mut self) {
+        for (i, cached_transition) in self.ascii_cache.iter_mut().enumerate() {
+            // It doesn't matter whether this is a (lossless) upcast (`usize::BITS <= u32::BITS`) or
+            // (lossy) downcast (`usize::BITS > u32::BITS`). A lossless cast is necessarily
+            // harmless, and a lossy downcast simply means the cache contains more slots than
+            // necessary, which won't be touched during simulation/lexing.
+            if let Some(transition) = self.transitions.lookup(i as u32) {
+                *cached_transition = transition.clone();
+            }
+        }
+    }
+
+    fn default_ascii_cache() -> [Transition; 0x80] {
+        std::array::from_fn(|_| Transition::invalid())
+    }
+}
+
+/// In untagged DFA, the kernel of a DFA state is simply the set of corresponding NFA states; all
+/// other information, including state transitions, are derived from the kernel. In tagged TDFA, the
+/// kernel of a TDFA state is a set of corresponding [`Configuration`]s.
+///
+/// Conceptually, a kernel may more accurately be represented using
+/// `BTreeMap<NfaIdx, Configuration>`; an NFA state should not show up more than once in a kernel,
+/// since:
+///
+/// 1. by construction, distinct NFA states have distinct "next states" on non-epsilon transitions,
+///     so [`Kernel::step_on_intervals`] always "lands on" a list of distinct NFA states, and
+/// 2. the [`Tdfa::epsilon_closure`] procedure (using a depth-first search) only saves the first
+///     path of NFA states reachable through epsilon transitions.
+///
+/// However, both of the aforementioned procedures operate more naturally on a list of
+/// `Configuration`s, and `Vec<Configuration>` naturally has better memory locality.
+#[derive(Debug, Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]
+struct Kernel(Vec<Configuration>);
 
 impl Kernel {
     /// There should be no duplicate NFA states; see comment above on [`Kernel`].
@@ -1183,6 +1117,25 @@ impl Kernel {
     }
 }
 
+/// A "configuration" is essentially an augmented NFA state (as documented per field).
+#[derive(Debug, Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]
+struct Configuration {
+    nfa_state: NfaIdx,
+    /// A mapping "tag (by ID/index) -> register"; answers "which register holds this tag?".
+    register_for_tag: Vec<usize>,
+    /// Sequence of tags accumulated to reach this state during [`Tdfa::epsilon_closure`]
+    /// (corresponding to the execution of positive/negative tags during NFA simulation).
+    tag_path_in_closure: Vec<(CaptureTag, SymbolicPosition)>,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq)]
+struct Transition {
+    /// `usize::MAX` is used as an "invalid/empty" marker value. See [`NfaIdx`] for a note on why
+    /// this is "safe".
+    target: usize,
+    operations: Vec<RegisterOperation>,
+}
+
 impl Transition {
     fn invalid() -> Self {
         Self {
@@ -1194,6 +1147,39 @@ impl Transition {
     fn is_valid(&self) -> bool {
         self.target != usize::MAX
     }
+}
+
+/// Compared to the paper, we factor out the source and destination of a register operation.
+#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
+struct RegisterOperation {
+    destination: usize,
+    source: usize,
+    action: RegisterAction,
+}
+
+/// "Right hand side" of a register operation:
+///
+/// - "**set**" register to `Current` or `Nil`. Used for single value tags; not relevant since we
+///     treat every tag/capture as (possibly) multi-valued.
+/// - "**copy**" from [`RegisterOperation::source`].
+/// - copy from [`RegisterOperation::source`] and "**append**" `history`. Used for multi-value tags.
+#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
+enum RegisterAction {
+    CopyFrom,
+    /// Indices in the full tag path, not just this tag's history. These preserve the relative order
+    /// of events for different tags at the same lexeme position.
+    Append(Arc<[usize]>),
+}
+
+#[derive(Debug, Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
+enum SymbolicPosition {
+    Current,
+    Nil,
+}
+
+#[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
+struct PrefixTree {
+    nodes: Vec<PrefixTreeNode>,
 }
 
 impl PrefixTree {
@@ -1238,4 +1224,18 @@ impl std::ops::Index<NonZero<usize>> for PrefixTree {
     fn index(&self, i: NonZero<usize>) -> &Self::Output {
         &self.nodes[i.get()]
     }
+}
+
+#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+struct PrefixTreeNode {
+    maybe_predecessor: Option<NonZero<usize>>,
+    lexeme_position: usize,
+    ordinal: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct BackupState {
+    rule_idx: RuleIdx,
+    maybe_encoding_idx: Option<EncodingIdx>,
+    consumed: usize,
 }

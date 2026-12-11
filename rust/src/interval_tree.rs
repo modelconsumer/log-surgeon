@@ -13,47 +13,6 @@ pub struct IntervalTree<T: Number, V> {
     intervals: Vec<(Interval<T>, V)>,
 }
 
-#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-pub struct Interval<T: Number> {
-    start: T,
-    end: T,
-}
-
-// XXX: use [`std::iter::Step`] when stable?
-pub trait Number: Ord + std::fmt::Debug + Copy {
-    const MIN: Self;
-    const MAX: Self;
-
-    fn up(&self) -> Self;
-    fn down(&self) -> Self;
-}
-
-/// When inserting a value with an overlapping interval into an [`IntervalTree`], a `Policy`
-/// determines how the existing and new values are combined.
-pub trait Policy<T> {
-    fn combine(&mut self, existing: &mut T, new: T);
-}
-
-/// Combine values using the [`Extend`] trait; e.g. for containers.
-#[derive(Debug)]
-pub struct PolicyExtend;
-
-/// Combine values using the [`Add`] trait; e.g. for numbers.
-#[derive(Debug)]
-pub struct PolicyAdd;
-
-/// Do nothing; for the unit type/object `()`.
-#[derive(Debug)]
-pub struct PolicyNoop;
-
-/// Panics if overlapping intervals are inserted.
-#[derive(Debug)]
-pub struct PolicyUnique;
-
-/// Use an arbitrary function to combine values.
-#[derive(Debug)]
-pub struct PolicyFunction<T>(T);
-
 impl<T: Number, V> IntervalTree<T, V> {
     pub const fn new() -> Self {
         Self {
@@ -79,22 +38,6 @@ impl<T: Number, V> IntervalTree<T, V> {
         self.intervals
             .iter_mut()
             .map(|(interval, value)| (*interval, value))
-    }
-}
-
-impl<T: Number, V: Clone, P> FromIterator<(Interval<T>, V, P)> for IntervalTree<T, V>
-where
-    P: Policy<V>,
-{
-    fn from_iter<I>(iter: I) -> Self
-    where
-        I: IntoIterator<Item = (Interval<T>, V, P)>,
-    {
-        let mut this: Self = Self::new();
-        for (interval, value, policy) in iter.into_iter() {
-            this.insert(interval, value, policy);
-        }
-        this
     }
 }
 
@@ -271,6 +214,28 @@ impl<T: Number, V> IntervalTree<T, V> {
     }
 }
 
+impl<T: Number, V: Clone, P> FromIterator<(Interval<T>, V, P)> for IntervalTree<T, V>
+where
+    P: Policy<V>,
+{
+    fn from_iter<I>(iter: I) -> Self
+    where
+        I: IntoIterator<Item = (Interval<T>, V, P)>,
+    {
+        let mut this: Self = Self::new();
+        for (interval, value, policy) in iter.into_iter() {
+            this.insert(interval, value, policy);
+        }
+        this
+    }
+}
+
+#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+pub struct Interval<T: Number> {
+    start: T,
+    end: T,
+}
+
 impl<T: Number> Interval<T> {
     pub fn new(start: T, end: T) -> Self {
         assert!(start <= end);
@@ -325,6 +290,51 @@ impl<T: Number> Interval<T> {
     }
 }
 
+// XXX: use [`std::iter::Step`] when stable?
+pub trait Number: Ord + std::fmt::Debug + Copy {
+    const MIN: Self;
+    const MAX: Self;
+
+    fn up(&self) -> Self;
+    fn down(&self) -> Self;
+}
+
+/// When inserting a value with an overlapping interval into an [`IntervalTree`], a `Policy`
+/// determines how the existing and new values are combined.
+pub trait Policy<T> {
+    fn combine(&mut self, existing: &mut T, new: T);
+}
+
+/// Combine values using the [`Extend`] trait; e.g. for containers.
+#[derive(Debug)]
+pub struct PolicyExtend;
+
+impl<T> Policy<T> for PolicyExtend
+where
+    T: IntoIterator + Extend<<T as IntoIterator>::Item>,
+{
+    fn combine(&mut self, existing: &mut T, new: T) {
+        existing.extend(new);
+    }
+}
+
+/// Combine values using the [`Add`] trait; e.g. for numbers.
+#[derive(Debug)]
+pub struct PolicyAdd;
+
+impl<T> Policy<T> for PolicyAdd
+where
+    T: std::ops::Add<Output = T> + Copy,
+{
+    fn combine(&mut self, existing: &mut T, new: T) {
+        *existing = *existing + new;
+    }
+}
+
+/// Do nothing; for the unit type/object `()`.
+#[derive(Debug)]
+pub struct PolicyNoop;
+
 macro_rules! number_impl {
 	($ty:ty, $($tt:tt)*) => {
 		number_impl!($ty);
@@ -351,27 +361,13 @@ macro_rules! number_impl {
 number_impl!(u8, u16, u32, u64, usize);
 number_impl!(i8, i16, i32, i64, isize);
 
-impl<T> Policy<T> for PolicyExtend
-where
-    T: IntoIterator + Extend<<T as IntoIterator>::Item>,
-{
-    fn combine(&mut self, existing: &mut T, new: T) {
-        existing.extend(new);
-    }
-}
-
-impl<T> Policy<T> for PolicyAdd
-where
-    T: std::ops::Add<Output = T> + Copy,
-{
-    fn combine(&mut self, existing: &mut T, new: T) {
-        *existing = *existing + new;
-    }
-}
-
 impl Policy<()> for PolicyNoop {
     fn combine(&mut self, _existing: &mut (), _new: ()) {}
 }
+
+/// Panics if overlapping intervals are inserted.
+#[derive(Debug)]
+pub struct PolicyUnique;
 
 impl<T> Policy<T> for PolicyUnique
 where
@@ -381,6 +377,10 @@ where
         assert_eq!(&new, existing);
     }
 }
+
+/// Use an arbitrary function to combine values.
+#[derive(Debug)]
+pub struct PolicyFunction<T>(T);
 
 /// Ideally, we could implement `Policy<T>` on `F: FnMut(&mut T, T)` directly, but we can't due to a
 /// limitation on Rust's trait solver. Further, we need this helper function to make the trait
