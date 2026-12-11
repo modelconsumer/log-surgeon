@@ -43,6 +43,43 @@ fn transition_register_reuse_depends_on_event_ordinals() {
     }
 }
 
+fn copy(destination: usize, source: usize) -> RegisterOperation {
+    RegisterOperation {
+        destination,
+        source,
+        action: RegisterAction::CopyFrom,
+    }
+}
+
+/// A chain is not a cycle: each copy must read its source before the copy overwriting that
+/// source runs.
+#[test]
+fn topological_sort_orders_copy_chains() {
+    let sorted = Tdfa::topological_sort(vec![copy(2, 3), copy(1, 2)]);
+    assert_eq!(sorted, Some(vec![copy(1, 2), copy(2, 3)]));
+
+    let sorted = Tdfa::topological_sort(vec![copy(3, 4), copy(2, 3), copy(1, 2)]);
+    assert_eq!(sorted, Some(vec![copy(1, 2), copy(2, 3), copy(3, 4)]));
+
+    // Two readers of one register: both must run before it is overwritten.
+    let sorted = Tdfa::topological_sort(vec![copy(2, 3), copy(1, 2), copy(4, 2)]);
+    assert_eq!(sorted, Some(vec![copy(1, 2), copy(4, 2), copy(2, 3)]));
+}
+
+#[test]
+fn topological_sort_rejects_nontrivial_cycles() {
+    assert_eq!(Tdfa::topological_sort(vec![copy(1, 2), copy(2, 1)]), None);
+    assert_eq!(
+        Tdfa::topological_sort(vec![copy(1, 2), copy(2, 3), copy(3, 1)]),
+        None
+    );
+    // A self-copy is a trivial cycle and is kept.
+    assert_eq!(
+        Tdfa::topological_sort(vec![copy(1, 1)]),
+        Some(vec![copy(1, 1)])
+    );
+}
+
 /// Kernels are equivalent up to register renaming, not up to configuration reordering:
 /// configuration order carries the NFA's alternative priority into later captures.
 #[test]

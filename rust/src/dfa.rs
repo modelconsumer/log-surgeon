@@ -508,7 +508,8 @@ impl Tdfa {
             let mut anything_added: bool = false;
             for o in ops.drain(..) {
                 if in_degree_register[&o.destination] == 0 {
-                    *in_degree_register.get_mut(&o.source).unwrap() += 1;
+                    // `o` has read its source, so the source has one fewer pending reader.
+                    *in_degree_register.get_mut(&o.source).unwrap() -= 1;
                     new_ops.push(o);
                     anything_added = true;
                 } else {
