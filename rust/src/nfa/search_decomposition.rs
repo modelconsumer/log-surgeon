@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 
@@ -185,31 +183,8 @@ impl PartialPath {
         Self { edges }
     }
 
-    fn push(&mut self, edge: PathEdge) {
-        if edge.is_wildcard()
-            && let Some(last) = self.edges.last()
-            && last.is_wildcard()
-        {
-            return;
-        }
-        self.edges.push(edge);
-    }
-
     fn iter(&self) -> std::slice::Iter<'_, PathEdge> {
         self.edges.iter()
-    }
-
-    fn condense(&mut self) {
-        let mut i: usize = 1;
-        while i < self.edges.len() {
-            let previous: &PathEdge = &self.edges[i - 1];
-            let current: &PathEdge = &self.edges[i];
-            if previous.is_wildcard() && current.is_wildcard() {
-                self.edges.remove(i);
-            } else {
-                i += 1;
-            }
-        }
     }
 
     /// Renders this path's edges as [`PathComponent`]s.
@@ -296,22 +271,6 @@ impl std::fmt::Display for PartialPath {
     }
 }
 
-impl Extend<PathEdge> for PartialPath {
-    fn extend<T>(&mut self, iter: T)
-    where
-        T: IntoIterator<Item = PathEdge>,
-    {
-        let iter: T::IntoIter = iter.into_iter();
-        self.edges.reserve(match iter.size_hint() {
-            (_, Some(n)) => n,
-            (n, None) => n,
-        });
-        for edge in iter {
-            self.push(edge);
-        }
-    }
-}
-
 /// The prefixes of the paths being enumerated, sharing their common edges.
 ///
 /// A prefix is a node, and its edges are the ones on the way down from the root. Enumeration
@@ -337,23 +296,26 @@ impl PrefixTrie {
     }
 
     /// The node for `prefix` extended by `edges`.
-    ///
-    /// Adjacent wildcards collapse into one, as in [`PartialPath::push`], so that prefixes
-    /// differing only in how many wildcards they repeat are the same node.
     fn extend(&mut self, prefix: usize, edges: &PartialPath) -> usize {
-        let mut node: usize = prefix;
-        for edge in edges.iter() {
-            if edge.is_wildcard() && self.ends_in_wildcard(node) {
-                continue;
-            }
-            let fresh: usize = self.nodes.len();
-            let child: usize = *self.children.entry((node, edge.clone())).or_insert(fresh);
-            if child == fresh {
-                self.nodes.push((node, Some(edge.clone())));
-            }
-            node = child;
+        edges
+            .iter()
+            .fold(prefix, |node, edge| self.push(node, edge))
+    }
+
+    /// The node for `prefix` extended by `edge`.
+    ///
+    /// Adjacent wildcards collapse into one, so that prefixes differing only in how many wildcards
+    /// they repeat are the same node, and no path carries a `**`.
+    fn push(&mut self, prefix: usize, edge: &PathEdge) -> usize {
+        if edge.is_wildcard() && self.ends_in_wildcard(prefix) {
+            return prefix;
         }
-        node
+        let fresh: usize = self.nodes.len();
+        let child: usize = *self.children.entry((prefix, edge.clone())).or_insert(fresh);
+        if child == fresh {
+            self.nodes.push((prefix, Some(edge.clone())));
+        }
+        child
     }
 
     fn ends_in_wildcard(&self, node: usize) -> bool {
@@ -372,6 +334,27 @@ impl PrefixTrie {
         }
         edges.reverse();
         PartialPath::new(edges)
+    }
+}
+
+/// A set of the states of one SCC, each named by its position in the SCC.
+#[derive(Clone, Eq, Hash, PartialEq)]
+struct SccSubset(Box<[u64]>);
+
+impl SccSubset {
+    fn new(scc_len: usize) -> Self {
+        Self(vec![0; scc_len.div_ceil(64)].into_boxed_slice())
+    }
+
+    fn contains(&self, position: usize) -> bool {
+        ((self.0[position / 64] >> (position % 64)) & 1) == 1
+    }
+
+    /// Returns whether `position` was newly inserted.
+    fn insert(&mut self, position: usize) -> bool {
+        let inserted: bool = !self.contains(position);
+        self.0[position / 64] |= 1 << (position % 64);
+        inserted
     }
 }
 
@@ -542,15 +525,25 @@ impl Tnfa {
             }
         } else {
             self.compute_scc_path(entry, spec, tarjan, paths);
-            for (path, _next) in paths.iter_mut() {
-                path.condense();
-            }
         }
         paths.sort();
         paths.dedup();
         paths
     }
 
+    /// Every way through `entry`'s SCC: the edges of each simple path from `entry` to a state
+    /// outside it, with that state.
+    ///
+    /// Only simple paths are followed, since going around a loop again says nothing new: the path
+    /// starts with a wildcard, which stands for any number of earlier iterations.
+    ///
+    /// There can be exponentially many simple paths, e.g. `2^k` through `((a|b){k})+` under a
+    /// wildcard, yet far fewer distinct results, as those all read `*`. What a partial path can
+    /// still produce depends only on its last state, its edges so far, and the states it can still
+    /// reach without revisiting one: a simple continuation never leaves that set, and every simple
+    /// path inside it is a continuation. So of the partial paths agreeing on all three, only the
+    /// first is continued. This is exact, and it is what keeps the walk from being exponential when
+    /// the results are not.
     fn compute_scc_path(
         &self,
         entry: &NfaState,
@@ -558,15 +551,56 @@ impl Tnfa {
         tarjan: &TarjanSccs,
         finished: &mut Vec<(PartialPath, NfaIdx)>,
     ) {
-        // 2026-09-15: no noticeable improvement replacing `BTreeSet` with `FxHashSet` here.
-        let mut stack: Vec<(&NfaState, PartialPath, BTreeSet<NfaIdx>)> = vec![(
-            entry,
-            PartialPath::new(vec![PathEdge::Wildcard]),
-            BTreeSet::from([entry.idx]),
-        )];
+        let entry_scc: usize = tarjan.vertices[entry.idx.0].scc;
+        let scc: &[usize] = &tarjan.sccs[entry_scc];
+        let positions: FxHashMap<usize, usize> = FxHashMap::from_iter(
+            scc.iter()
+                .enumerate()
+                .map(|(position, &vertex)| (vertex, position)),
+        );
+        // The edges that stay inside the SCC, by position.
+        let successors: Vec<Vec<usize>> = Vec::from_iter(scc.iter().map(|&vertex| {
+            Vec::from_iter(
+                self.states[vertex]
+                    .transitions
+                    .successors()
+                    .filter_map(|target| positions.get(&target.0).copied()),
+            )
+        }));
 
-        while let Some((state, path, seen)) = stack.pop() {
+        let mut prefixes: PrefixTrie = PrefixTrie::new();
+        // `(last state, edges so far, states still reachable)` of the partial paths continued.
+        let mut continued: FxHashSet<(usize, usize, SccSubset)> = FxHashSet::default();
+        let mut pending: Vec<usize> = Vec::new();
+
+        // `(last state, edges so far, states on the path)`.
+        let mut stack: Vec<(usize, usize, SccSubset)> = {
+            let position: usize = positions[&entry.idx.0];
+            let mut seen: SccSubset = SccSubset::new(scc.len());
+            seen.insert(position);
+            vec![(
+                position,
+                prefixes.push(PrefixTrie::ROOT, &PathEdge::Wildcard),
+                seen,
+            )]
+        };
+
+        while let Some((position, prefix, seen)) = stack.pop() {
+            let state: &NfaState = &self.states[scc[position]];
             assert!(state.transitions.len() > 0);
+
+            let mut reachable: SccSubset = SccSubset::new(scc.len());
+            pending.push(position);
+            while let Some(from) = pending.pop() {
+                for &next in successors[from].iter() {
+                    if !seen.contains(next) && reachable.insert(next) {
+                        pending.push(next);
+                    }
+                }
+            }
+            if !continued.insert((position, prefix, reachable)) {
+                continue;
+            }
 
             match &state.transitions {
                 Transitions::Interval(transitions) => {
@@ -577,50 +611,39 @@ impl Tnfa {
                     // Because `transitions.len() == 1`, this for-loop is unnecessary/could be
                     // simplified, but it's written out regardless since the core idea doesn't need
                     // to rely on the fact above (and it mirrors the other cases below).
-                    for ((interval, &target), (mut path, mut seen)) in transitions
-                        .iter()
-                        .zip(std::iter::repeat_n((path, seen), transitions.len()))
-                    {
-                        assert_eq!(
-                            tarjan.vertices[target.0].scc,
-                            tarjan.vertices[entry.idx.0].scc
-                        );
+                    for (interval, &target) in transitions.iter() {
+                        assert_eq!(tarjan.vertices[target.0].scc, entry_scc);
 
-                        let inserted: bool = seen.insert(target);
+                        let next: usize = positions[&target.0];
+                        let mut seen: SccSubset = seen.clone();
+                        let inserted: bool = seen.insert(next);
                         assert!(inserted);
 
-                        let ch: PathEdge = if interval.start() == interval.end() {
+                        let edge: PathEdge = if interval.start() == interval.end() {
                             let ch: char = char::try_from(interval.start()).unwrap();
                             PathEdge::Literal(ch)
-                        } else if (interval.start() == 0) && (interval.end() == u32::MAX) {
-                            PathEdge::Wildcard
                         } else {
                             PathEdge::Wildcard
                         };
-                        path.push(ch);
-                        stack.push((&self[target], path, seen));
+                        stack.push((next, prefixes.push(prefix, &edge), seen));
                     }
                 },
                 Transitions::Spontaneous(transitions) => {
-                    for (&target, (path, mut seen)) in transitions
-                        .iter()
-                        .zip(std::iter::repeat_n((path, seen), transitions.len()))
-                    {
-                        assert!(tarjan.vertices[target.0].scc >= tarjan.vertices[entry.idx.0].scc);
+                    for &target in transitions.iter() {
+                        assert!(tarjan.vertices[target.0].scc >= entry_scc);
 
-                        if tarjan.vertices[target.0].scc != tarjan.vertices[entry.idx.0].scc {
-                            finished.push((path, target));
+                        if tarjan.vertices[target.0].scc != entry_scc {
+                            finished.push((prefixes.path(prefix), target));
                             continue;
                         }
 
-                        if seen.contains(&target) {
+                        let next: usize = positions[&target.0];
+                        let mut seen: SccSubset = seen.clone();
+                        if !seen.insert(next) {
                             continue;
                         }
 
-                        let inserted: bool = seen.insert(target);
-                        assert!(inserted);
-
-                        stack.push((&self[target], path, seen));
+                        stack.push((next, prefix, seen));
                     }
                 },
                 Transitions::Tagged {
@@ -628,42 +651,35 @@ impl Tnfa {
                     positive,
                     target,
                 } => {
-                    assert_eq!(
-                        tarjan.vertices[target.0].scc,
-                        tarjan.vertices[entry.idx.0].scc
-                    );
+                    assert_eq!(tarjan.vertices[target.0].scc, entry_scc);
 
-                    if seen.contains(target) {
+                    let next: usize = positions[&target.0];
+                    let mut seen: SccSubset = seen;
+                    if !seen.insert(next) {
                         continue;
                     }
 
-                    let mut path: PartialPath = path;
-                    let mut seen: BTreeSet<NfaIdx> = seen;
-
-                    let inserted: bool = seen.insert(*target);
-                    assert!(inserted);
-
-                    if *positive {
-                        let capture_ref: CaptureRef = CaptureRef {
-                            rule_idx: tag.rule_idx,
-                            capture_id: tag.capture_id,
-                        };
-                        if let Some((_, fully_qualified_name)) = spec
+                    let capture_ref: CaptureRef = CaptureRef {
+                        rule_idx: tag.rule_idx,
+                        capture_id: tag.capture_id,
+                    };
+                    let prefix: usize = if *positive
+                        && let Some((_, fully_qualified_name)) = spec
                             .resolve_capture(capture_ref)
                             .filter(|(info, _)| info.is_leaf())
-                        {
-                            path.push(PathEdge::Capture {
-                                capture: ResolvedCapture {
-                                    capture: capture_ref,
-                                    fully_qualified_name,
-                                },
-                                is_open: !tag.is_close,
-                            });
-                            stack.push((&self[*target], path, seen));
-                            continue;
-                        }
-                    }
-                    stack.push((&self[*target], path, seen));
+                    {
+                        let edge: PathEdge = PathEdge::Capture {
+                            capture: ResolvedCapture {
+                                capture: capture_ref,
+                                fully_qualified_name,
+                            },
+                            is_open: !tag.is_close,
+                        };
+                        prefixes.push(prefix, &edge)
+                    } else {
+                        prefix
+                    };
+                    stack.push((next, prefix, seen));
                 },
             }
         }

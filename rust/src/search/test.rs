@@ -480,3 +480,70 @@ fn engine_handles_long_static_text() {
         format!("{text}*")
     );
 }
+
+/// A loop can have exponentially many routes through it that all read the same: `2^18` here, one
+/// per choice of `a` or `b` at each step, each of them just `*`. Only distinct results may cost
+/// anything, so the routes must not each be walked.
+///
+/// Walking them all takes about 30 s here (and 4x the time and memory per 2 more steps, which is
+/// why this is not a larger loop: that would exhaust memory rather than fail). Not walking them
+/// takes milliseconds, so the bound has room for a slow machine.
+#[test]
+fn engine_does_not_walk_every_route_through_a_loop() {
+    let spec: ParsingSpec = spec! {
+        r#"
+        r: "((a|b){18})+"
+        "#
+    };
+
+    now!(t0);
+    for query in ["*", "*a*", "*a*b*"] {
+        let interpretations: Vec<Interpretation> = do_search_by_name(&spec, query, "r");
+        assert_eq!(interpretations.len(), 1, "query {query:?}");
+        assert_eq!(interpretations[0].leaf_queries.len(), 1);
+        assert_eq!(interpretations[0].leaf_queries[0].string_value, query);
+        assert_eq!(
+            &*interpretations[0].leaf_queries[0].fully_qualified_name,
+            "r"
+        );
+    }
+    now!(t1);
+    assert!(
+        millis!(t0, t1) < 5000,
+        "took {} ms: every route through the loop is being walked",
+        millis!(t0, t1)
+    );
+}
+
+/// Routes through a loop that differ in the captures they pass are different results, and all of
+/// them are reported: one or two iterations of the loop, each with 2 x 2 choices of capture.
+#[test]
+fn engine_keeps_routes_through_a_loop_that_differ_in_captures() {
+    let spec: ParsingSpec = spec! {
+        r#"
+        r: "(((?<x>a)|(?<y>b)){2}c)+"
+        "#
+    };
+
+    let interpretations: Vec<Interpretation> = do_search_by_name(&spec, "*", "r");
+    let names: Vec<String> = Vec::from_iter(interpretations.iter().map(|interpretation| {
+        String::from_iter(interpretation.leaf_queries.iter().map(|query| {
+            match &*query.fully_qualified_name {
+                "r.x" => 'x',
+                "r.y" => 'y',
+                "" => ' ',
+                other => panic!("unexpected name {other:?}"),
+            }
+        }))
+    }));
+
+    let mut expected: Vec<String> = Vec::new();
+    let pairs: [&str; 4] = ["xx ", "xy ", "yx ", "yy "];
+    for first in pairs {
+        expected.push(first.to_owned());
+        for second in pairs {
+            expected.push(format!("{first}{second}"));
+        }
+    }
+    assert_eq!(names, expected);
+}
