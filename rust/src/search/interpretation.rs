@@ -4,6 +4,8 @@
 
 use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
+
 use crate::nfa::Path;
 use crate::nfa::PathComponent;
 use crate::search::SymbolicChar;
@@ -26,27 +28,71 @@ impl Interpretation {
                 .all(|(mine, theirs)| mine.covers(theirs))
     }
 
-    /// Drops interpretations that another already covers.
+    /// Drops interpretations that another already covers, and sorts the rest.
     ///
     /// [`LeafQuery::covers`] is exact glob containment, so the result is a minimal antichain up to
     /// interpretations with equal languages.
     ///
-    /// Exact duplicates are removed first (by sorting, so callers need not). Order is not
-    /// preserved: nothing downstream depends on it, and not preserving it keeps this a single pass
-    /// over each candidate.
+    /// Comparing every pair is quadratic in the number of interpretations, and the engine can
+    /// report tens of thousands of them. So they are first split into buckets that covering cannot
+    /// cross, and each bucket is reduced on its own:
+    ///
+    /// - Covering is positional and needs equal names, so it only relates interpretations with the
+    ///     same sequence of names.
+    /// - Each literal of a covering value consumes a literal of its own in the covered one, in
+    ///     order. A sub-query thus never has more literals than one it covers, and two
+    ///     interpretations with as many literals in total, one covering the other, have the same
+    ///     literals in every sub-query. So when all the interpretations with one sequence of names
+    ///     agree on that total, they are split further by their literals. That is the usual case:
+    ///     every path of the engine carries exactly the query's literals, and paths differ only in
+    ///     where those sit and where the wildcards are.
     pub(super) fn dedup_covered_interpretations(interpretations: &mut Vec<Self>) {
         interpretations.sort();
         interpretations.dedup();
 
-        let mut kept: Vec<Self> = Vec::with_capacity(interpretations.len());
-
+        let mut by_names: FxHashMap<Vec<Arc<str>>, Vec<Self>> = FxHashMap::default();
         for candidate in interpretations.drain(..) {
-            if kept.iter().any(|keeper| keeper.covers(&candidate)) {
+            by_names
+                .entry(candidate.names())
+                .or_default()
+                .push(candidate);
+        }
+
+        for (_names, group) in by_names {
+            let literals: Vec<Vec<Option<char>>> = Vec::from_iter(group.iter().map(Self::literals));
+            // Equal names mean equally many sub-queries, hence separators, so equal lengths here
+            // are equal totals of literals.
+            if literals.iter().any(|key| key.len() != literals[0].len()) {
+                Self::keep_uncovered(group, interpretations);
                 continue;
             }
-            // The candidate survives, so anything it covers is now redundant. `swap_remove` is used
-            // rather than `retain` only because the order is already known not to matter.
-            let mut index: usize = 0;
+
+            let mut by_literals: FxHashMap<Vec<Option<char>>, Vec<Self>> = FxHashMap::default();
+            for (candidate, key) in std::iter::zip(group, literals) {
+                by_literals.entry(key).or_default().push(candidate);
+            }
+            for (_literals, bucket) in by_literals {
+                Self::keep_uncovered(bucket, interpretations);
+            }
+        }
+
+        // The buckets come out of hash maps, so this is what makes the order canonical.
+        interpretations.sort();
+    }
+
+    /// Appends to `kept` the `candidates` that no other candidate covers.
+    ///
+    /// Builds the antichain in one pass per candidate: a candidate covered by a survivor is
+    /// dropped, otherwise the survivors it covers are removed and it is kept.
+    fn keep_uncovered(candidates: Vec<Self>, kept: &mut Vec<Self>) {
+        let start: usize = kept.len();
+
+        for candidate in candidates {
+            if kept[start..].iter().any(|keeper| keeper.covers(&candidate)) {
+                continue;
+            }
+            // `swap_remove` rather than `retain` only because the order does not matter here.
+            let mut index: usize = start;
             while index < kept.len() {
                 if candidate.covers(&kept[index]) {
                     kept.swap_remove(index);
@@ -56,8 +102,32 @@ impl Interpretation {
             }
             kept.push(candidate);
         }
+    }
 
-        *interpretations = kept;
+    fn names(&self) -> Vec<Arc<str>> {
+        Vec::from_iter(
+            self.leaf_queries
+                .iter()
+                .map(|query| query.fully_qualified_name.clone()),
+        )
+    }
+
+    /// The literal characters of every sub-query, with a `None` after each sub-query.
+    fn literals(&self) -> Vec<Option<char>> {
+        let mut literals: Vec<Option<char>> = Vec::new();
+        for query in self.leaf_queries.iter() {
+            literals.extend(
+                query
+                    .symbolic_value
+                    .iter()
+                    .filter_map(|symbol| match symbol {
+                        SymbolicChar::Literal(character) => Some(Some(*character)),
+                        SymbolicChar::GlobStar => None,
+                    }),
+            );
+            literals.push(None);
+        }
+        literals
     }
 
     pub(super) fn invariants(&self) {

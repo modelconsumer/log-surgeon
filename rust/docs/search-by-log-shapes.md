@@ -517,7 +517,20 @@ purely canonical output.
 
 The loop itself builds an antichain in one pass per candidate: a candidate covered by a survivor is
 dropped, otherwise anything it covers is removed (by `swap_remove`) and it is kept. Exact duplicates
-are removed first, by sorting; order is not preserved otherwise.
+are removed first, by sorting, and the survivors are sorted again at the end, so the result is in a
+canonical order.
+
+Comparing every pair is quadratic in the number of interpretations, and the engine can report tens
+of thousands, so the loop runs per bucket, over buckets that covering cannot cross:
+
+- Covering is positional and needs equal names, so interpretations are bucketed by their sequence
+    of names.
+- Each literal of a covering value consumes a literal of its own in the covered one, so a value
+    never has more literals than one it covers. If two interpretations have as many literals in
+    total and one covers the other, they therefore have the same literals in every sub-query. So
+    when every interpretation with one sequence of names has the same total, those are bucketed by
+    their literals as well. The engine's paths always qualify: each carries exactly the query's
+    literals, and they differ only in where those sit and where the wildcards are.
 
 ### Shape Truncation
 

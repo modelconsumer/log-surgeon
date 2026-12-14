@@ -320,6 +320,86 @@ fn covers_is_a_partial_order() {
     }
 }
 
+/// `dedup_covered_interpretations` keeps exactly the interpretations no other one covers, however
+/// it buckets them. Checked against comparing every pair, on interpretations whose literals differ
+/// in total (bucketed by names only) and ones that all carry the same literals (bucketed by
+/// literals too, as the engine's paths are).
+#[test]
+fn dedup_covered_matches_comparing_every_pair() {
+    let mut state: u64 = 0x243F6A8885A308D3;
+    let mut next = move |bound: usize| -> usize {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        usize::try_from(state % u64::try_from(bound).unwrap()).unwrap()
+    };
+
+    // Values in canonical form (no adjacent wildcards), so equal languages are equal values and
+    // the uncovered interpretations are a unique set.
+    let values: Vec<Vec<SymbolicChar>> =
+        Vec::from_iter(all_values(&['a', 'b'], 3).into_iter().filter(|value| {
+            !value
+                .windows(2)
+                .any(|pair| pair.iter().all(SymbolicChar::is_wildcard))
+        }));
+    let names: [&str; 3] = ["", "x", "y"];
+    let leaf = |name: &str, value: Vec<SymbolicChar>| -> LeafQuery {
+        if name.is_empty() {
+            LeafQuery::new_static_text(value)
+        } else {
+            LeafQuery::new_rule(Arc::from(name), value)
+        }
+    };
+
+    for round in 0..400 {
+        let mut interpretations: Vec<Interpretation> = Vec::new();
+        for _ in 0..(1 + next(40)) {
+            let leaf_queries: Vec<LeafQuery> = if round % 2 == 0 {
+                Vec::from_iter(
+                    (0..(1 + next(2)))
+                        .map(|_| leaf(names[next(3)], values[next(values.len())].clone())),
+                )
+            } else {
+                // The literals `abab`, split in two at a random point, with wildcards sprinkled in.
+                let split: usize = next(5);
+                let mut halves: [Vec<SymbolicChar>; 2] = [Vec::new(), Vec::new()];
+                for (index, character) in "abab".chars().enumerate() {
+                    let half: &mut Vec<SymbolicChar> = &mut halves[usize::from(index >= split)];
+                    if next(3) == 0 && half.last().is_none_or(|last| !last.is_wildcard()) {
+                        half.push(SymbolicChar::GlobStar);
+                    }
+                    half.push(SymbolicChar::Literal(character));
+                }
+                for half in halves.iter_mut() {
+                    if next(3) == 0 && half.last().is_none_or(|last| !last.is_wildcard()) {
+                        half.push(SymbolicChar::GlobStar);
+                    }
+                }
+                let [first, second] = halves;
+                vec![leaf(names[1 + next(2)], first), leaf("", second)]
+            };
+            interpretations.push(Interpretation { leaf_queries });
+        }
+
+        let mut expected: Vec<Interpretation> = Vec::from_iter(
+            interpretations
+                .iter()
+                .filter(|candidate| {
+                    !interpretations
+                        .iter()
+                        .any(|other| (other != *candidate) && other.covers(candidate))
+                })
+                .cloned(),
+        );
+        expected.sort();
+        expected.dedup();
+
+        let before: String = format!("{interpretations:?}");
+        Interpretation::dedup_covered_interpretations(&mut interpretations);
+        assert_eq!(interpretations, expected, "from {before}");
+    }
+}
+
 #[test]
 fn full_log_search() {
     let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
