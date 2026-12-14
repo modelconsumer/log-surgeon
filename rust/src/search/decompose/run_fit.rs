@@ -170,7 +170,7 @@ impl RunFitCache {
             rows.iter().any(|&(info, regex)| {
                 Tnfa::for_single_rule(info.root_idx, regex, &[])
                     .intersect::<false>(&pattern)
-                    .can_accept()
+                    .is_some()
             })
         })
     }

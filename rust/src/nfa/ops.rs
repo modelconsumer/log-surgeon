@@ -81,7 +81,8 @@ impl Tnfa {
 }
 
 impl Tnfa {
-    /// Return a new TNFA representing an intersection of `self` and `other`; conceptually:
+    /// Return a new TNFA representing an intersection of `self` and `other`, or `None` when their
+    /// languages have no string in common. Conceptually:
     ///
     /// - Each state in the intersection corresponds to a pair of states from `self` and `other`.
     /// - If `a` and `b` are states from `self`, `c` and `d` are states from `other`, with edges
@@ -120,7 +121,7 @@ impl Tnfa {
     /// stop early says so in `other` itself, by ending in a wildcard -- see
     /// [`crate::search::SearchString::search_by_log_shapes`], where deciding how much of `self`
     /// even needs building is the caller's job rather than this function's.
-    pub fn intersect<const FOR_SEARCH: bool>(&self, other: &Self) -> Self {
+    pub fn intersect<const FOR_SEARCH: bool>(&self, other: &Self) -> Option<Self> {
         let begin: NfaIdx = NfaIdx::BEGIN;
 
         let mut stack: Vec<(StatePair<'_>, NfaIdx)> =
@@ -233,18 +234,18 @@ impl Tnfa {
         }
 
         now!(t0);
-        let can_accept: Vec<bool> = intersection.compute_live_states();
+        let live_states: Vec<bool> = intersection.compute_live_states();
         now!(t1);
         trace!(
             "- computing live states for {} states took {}",
             intersection.states.len(),
             t1.duration_since(t0).as_millis(),
         );
-        if !can_accept[0] {
-            return Self::new();
+        if !live_states[NfaIdx::BEGIN.0] {
+            return None;
         }
         let mut reachable_states: usize = 0;
-        let new_state_indices: Vec<usize> = Vec::from_iter(can_accept.iter().map(|&b| {
+        let new_state_indices: Vec<usize> = Vec::from_iter(live_states.iter().map(|&b| {
             if b {
                 let n: usize = reachable_states;
                 reachable_states += 1;
@@ -264,19 +265,19 @@ impl Tnfa {
 
             match &mut state.transitions {
                 Transitions::Interval(transitions) => {
-                    transitions.retain(|&(_interval, target)| can_accept[target.0]);
+                    transitions.retain(|&(_interval, target)| live_states[target.0]);
                     for (_interval, target) in transitions.iter_mut() {
                         *target = NfaIdx(new_state_indices[target.0]);
                     }
                 },
                 Transitions::Spontaneous(transitions) => {
-                    transitions.retain(|&target| can_accept[target.0]);
+                    transitions.retain(|&target| live_states[target.0]);
                     for target in transitions.iter_mut() {
                         *target = NfaIdx(new_state_indices[target.0]);
                     }
                 },
                 Transitions::Tagged { target, .. } => {
-                    assert_eq!(can_accept[old_index], can_accept[target.0]);
+                    assert_eq!(live_states[old_index], live_states[target.0]);
                     *target = NfaIdx(new_state_indices[target.0]);
                 },
             }
@@ -294,19 +295,13 @@ impl Tnfa {
             );
         }
 
-        intersection
+        Some(intersection)
     }
 
     pub fn sccs(&self) -> TarjanSccs {
         TarjanSccs::tarjan_scc(&self.states, std::iter::once(0), |state| {
             state.transitions.successors().map(|idx| idx.0)
         })
-    }
-
-    /// `Tnfa`s constructed from regexes can always accept, but `Tnfa`s constructed from
-    /// intersecting may not accept (i.e. the intersection of their accepting strings is empty).
-    pub fn can_accept(&self) -> bool {
-        self.compute_live_states()[0]
     }
 
     /// States that can reach an accepting state.
@@ -322,11 +317,11 @@ impl Tnfa {
             }),
         );
 
-        let mut can_accept: Vec<bool> = vec![false; self.states.len()];
+        let mut live_states: Vec<bool> = vec![false; self.states.len()];
         let mut stack: Vec<usize> = Vec::new();
         for (i, state) in self.states.iter().enumerate() {
             if state.is_accepting() {
-                can_accept[i] = true;
+                live_states[i] = true;
                 stack.push(i);
             }
         }
@@ -334,14 +329,14 @@ impl Tnfa {
         while let Some(i) = stack.pop() {
             for edge in csr[i].iter() {
                 let predecessor: usize = edge.target;
-                if !can_accept[predecessor] {
-                    can_accept[predecessor] = true;
+                if !live_states[predecessor] {
+                    live_states[predecessor] = true;
                     stack.push(predecessor);
                 }
             }
         }
 
-        can_accept
+        live_states
     }
 }
 

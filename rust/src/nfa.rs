@@ -67,22 +67,6 @@ impl Tnfa {
         self
     }
 
-    // XXX: Can we refactor/redesign the outside code so this isn't needed?
-    /// A constant-time check, sound for any `Tnfa`: `true` only if no string is accepted; i.e.
-    /// there are no states, or the only state is non-accepting (any transitions can only loop back
-    /// to itself).
-    ///
-    /// Exact (equivalent to `!self.can_accept()`) for the output of [`Tnfa::intersect`], which
-    /// prunes all states that cannot reach an accepting state, leaving a single non-accepting state
-    /// if the intersection is empty.
-    pub fn definitely_cannot_accept(&self) -> bool {
-        match self.states.as_slice() {
-            [] => true,
-            [only] => !only.is_accepting(),
-            _ => false,
-        }
-    }
-
     pub fn tags(&self) -> &BTreeSet<CaptureTag> {
         &self.tags
     }

@@ -338,7 +338,7 @@ impl SearchString {
         let search_nfa: Tnfa = Tnfa::for_regex(&self.to_regex());
 
         now!(t0);
-        let intersection: Tnfa = shape_nfa.intersect::<true>(&search_nfa);
+        let intersection: Option<Tnfa> = shape_nfa.intersect::<true>(&search_nfa);
         now!(t1);
         trace!(
             "intersecting {} states with {} states took {}",
@@ -346,9 +346,9 @@ impl SearchString {
             search_nfa.states.len(),
             t1.duration_since(t0).as_millis()
         );
-        if intersection.definitely_cannot_accept() {
+        let Some(intersection) = intersection else {
             return Vec::new();
-        }
+        };
 
         let paths: Vec<Path> = intersection.compute_paths(spec);
 
@@ -416,7 +416,9 @@ impl SearchString {
 
         let search_nfa: Tnfa = Tnfa::for_regex(&self.to_regex());
 
-        let intersection: Tnfa = nfa.intersect::<true>(&search_nfa);
+        let Some(intersection): Option<Tnfa> = nfa.intersect::<true>(&search_nfa) else {
+            return Vec::new();
+        };
 
         let paths: Vec<Path> = intersection.compute_paths(spec);
 

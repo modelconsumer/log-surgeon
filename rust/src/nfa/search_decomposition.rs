@@ -360,6 +360,13 @@ impl SccSubset {
 
 impl Tnfa {
     pub fn compute_paths(&self, spec: &ParsingSpec) -> Vec<Path> {
+        let Some(begin): Option<&NfaState> = self.states.first() else {
+            return Vec::new();
+        };
+        if !begin.is_accepting() && begin.transitions.len() == 0 {
+            return Vec::new();
+        }
+
         let tarjan: TarjanSccs = self.sccs();
 
         trace!(
@@ -367,10 +374,6 @@ impl Tnfa {
             self.states.len(),
             tarjan.sccs.len()
         );
-
-        if self[NfaIdx::BEGIN].transitions.len() == 0 {
-            return Vec::new();
-        }
 
         now!(t0);
         trace!("paths for each state...");
@@ -705,7 +708,10 @@ mod test {
         let nfa: Tnfa = Tnfa::for_single_rule(rule.idx, &rule.regex.regex, &[]);
         let search: Tnfa = nfa_for("abc@.*mail.*example.*");
 
-        let paths = nfa.intersect::<true>(&search).compute_paths(&spec);
+        let paths = nfa
+            .intersect::<true>(&search)
+            .expect("the test query intersects the rule")
+            .compute_paths(&spec);
         let mut paths = paths.iter().map(ToString::to_string).collect::<Vec<_>>();
         paths.sort();
         paths.dedup();

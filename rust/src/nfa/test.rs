@@ -11,8 +11,12 @@ fn intersect_match() {
     let nfa2: Tnfa = for_pattern(r"\d+");
     let nfa3: Tnfa = for_pattern(r"\w+");
 
-    let intersection12: Tnfa = nfa1.intersect::<false>(&nfa2);
-    let intersection13: Tnfa = nfa1.intersect::<false>(&nfa3);
+    let intersection12: Tnfa = nfa1
+        .intersect::<false>(&nfa2)
+        .expect("the patterns have a common string");
+    let intersection13: Tnfa = nfa1
+        .intersect::<false>(&nfa3)
+        .expect("the patterns have a common string");
 
     assert!(!matches(&intersection12, "a1b"));
     assert!(matches(&intersection13, "a1b"));
@@ -109,7 +113,9 @@ fn or() {
 #[test]
 fn intersect_is_conjunction() {
     // Digits, but exactly three of them.
-    let intersection: Tnfa = for_pattern(r"\d+").intersect::<false>(&for_pattern("..."));
+    let intersection: Tnfa = for_pattern(r"\d+")
+        .intersect::<false>(&for_pattern("..."))
+        .expect("three digits are in both languages");
 
     assert!(matches(&intersection, "123"));
 
@@ -123,42 +129,23 @@ fn intersect_with_no_common_language() {
     let digits: Tnfa = for_pattern(r"\d+");
     let letters: Tnfa = for_pattern("[a-z]+");
 
-    let intersection: Tnfa = digits.intersect::<false>(&letters);
+    let intersection: Option<Tnfa> = digits.intersect::<false>(&letters);
 
-    assert!(!intersection.can_accept());
-    assert!(intersection.definitely_cannot_accept());
-    assert!(!matches(&intersection, "1"));
-    assert!(!matches(&intersection, "a"));
+    assert!(intersection.is_none());
 }
 
 #[test]
-fn epsilon_intersection_can_accept() {
-    let intersection: Tnfa = Tnfa::epsilon().intersect::<false>(&Tnfa::epsilon());
+fn epsilon_intersection_has_empty_accepting_path() {
+    let intersection: Tnfa = Tnfa::epsilon()
+        .intersect::<false>(&Tnfa::epsilon())
+        .expect("epsilon is in both languages");
 
     assert_eq!(intersection.states.len(), 1);
-    assert!(intersection.can_accept());
-    assert!(!intersection.definitely_cannot_accept());
     assert!(matches(&intersection, ""));
-}
 
-#[test]
-fn definitely_cannot_accept_agrees_with_can_accept_after_intersect() {
-    let nfas: [Tnfa; 5] = [
-        Tnfa::epsilon(),
-        for_pattern("a"),
-        for_pattern(r"\d+"),
-        for_pattern("[a-z]+"),
-        for_pattern("..."),
-    ];
-    for lhs in nfas.iter() {
-        for rhs in nfas.iter() {
-            let intersection: Tnfa = lhs.intersect::<false>(rhs);
-            assert_eq!(
-                intersection.definitely_cannot_accept(),
-                !intersection.can_accept()
-            );
-        }
-    }
+    let paths: Vec<Path> = intersection.compute_paths(&crate::parsing_spec::BLANK);
+    assert_eq!(paths.len(), 1);
+    assert!(paths[0].components.is_empty());
 }
 
 #[track_caller]

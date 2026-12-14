@@ -70,11 +70,10 @@ impl Tnfa {
                 for enc in encodings.iter() {
                     // Intersect the plain expression; `splice` cannot copy tagged transitions.
                     let leaf_nfa: Tnfa = Tnfa::for_regex(rule.regex.root_item());
-                    let intersection: Tnfa = leaf_nfa.intersect::<false>(&enc.nfa);
-
-                    if !intersection.can_accept() {
+                    let Some(intersection): Option<Tnfa> = leaf_nfa.intersect::<false>(&enc.nfa)
+                    else {
                         continue;
-                    }
+                    };
 
                     let rule_description: String = format!(
                         "{} (encoding '{}')",
@@ -329,11 +328,9 @@ impl Tnfa {
             let leaf_nfa: Self = Self::for_regex(&capture.item);
 
             for enc in encodings.iter() {
-                let intersection: Tnfa = leaf_nfa.intersect::<false>(&enc.nfa);
-
-                if !intersection.can_accept() {
+                let Some(intersection): Option<Tnfa> = leaf_nfa.intersect::<false>(&enc.nfa) else {
                     continue;
-                }
+                };
 
                 let description: String =
                     format!("{} (encoding '{}')", description, enc.name.escape_default());
