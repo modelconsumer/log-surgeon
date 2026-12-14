@@ -375,3 +375,28 @@ fn do_search_by_name(spec: &ParsingSpec, query: &str, name: &str) -> Vec<Interpr
 
     interpretations
 }
+
+/// The engine enumerates one path per interpretation, and a shape's static text is one state per
+/// character, so enumeration must stay linear in the length of a path.
+#[test]
+fn engine_handles_long_static_text() {
+    let spec: ParsingSpec = spec! {
+        r#"
+        digits: "[0-9]+"
+        "#
+    };
+
+    let text: String = "ab".repeat(16000);
+    let query: SearchString = SearchString::parse(&format!("{text}*")).unwrap();
+    let interpretations: Vec<Interpretation> =
+        query.interpretations_for_log_shape_via_engine(&spec, &format!("{text}%digits%"));
+
+    // The trailing `*` stands for the unconstrained `%digits%` after the static text.
+    assert_eq!(interpretations.len(), 1);
+    assert_eq!(interpretations[0].leaf_queries.len(), 1);
+    assert!(interpretations[0].leaf_queries[0].is_static_text());
+    assert_eq!(
+        interpretations[0].leaf_queries[0].string_value,
+        format!("{text}*")
+    );
+}

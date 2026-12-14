@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 
 use crate::graph::TarjanSccs;
@@ -311,6 +312,69 @@ impl Extend<PathEdge> for PartialPath {
     }
 }
 
+/// The prefixes of the paths being enumerated, sharing their common edges.
+///
+/// A prefix is a node, and its edges are the ones on the way down from the root. Enumeration
+/// extends a prefix once per successor state, so keeping each prefix as its own `Vec` would cost
+/// the length of the path at every step: copying it to extend it, and hashing and storing it to
+/// recognise a repeat. Paths are as long as the shape (one edge per character of static text), so
+/// that is quadratic. Here extending is one lookup, and since equal prefixes are the same node, a
+/// node identifies its prefix.
+struct PrefixTrie {
+    /// `(parent, edge from the parent)` per node. The root is its own parent and has no edge.
+    nodes: Vec<(usize, Option<PathEdge>)>,
+    children: FxHashMap<(usize, PathEdge), usize>,
+}
+
+impl PrefixTrie {
+    const ROOT: usize = 0;
+
+    fn new() -> Self {
+        Self {
+            nodes: vec![(Self::ROOT, None)],
+            children: FxHashMap::default(),
+        }
+    }
+
+    /// The node for `prefix` extended by `edges`.
+    ///
+    /// Adjacent wildcards collapse into one, as in [`PartialPath::push`], so that prefixes
+    /// differing only in how many wildcards they repeat are the same node.
+    fn extend(&mut self, prefix: usize, edges: &PartialPath) -> usize {
+        let mut node: usize = prefix;
+        for edge in edges.iter() {
+            if edge.is_wildcard() && self.ends_in_wildcard(node) {
+                continue;
+            }
+            let fresh: usize = self.nodes.len();
+            let child: usize = *self.children.entry((node, edge.clone())).or_insert(fresh);
+            if child == fresh {
+                self.nodes.push((node, Some(edge.clone())));
+            }
+            node = child;
+        }
+        node
+    }
+
+    fn ends_in_wildcard(&self, node: usize) -> bool {
+        self.nodes[node]
+            .1
+            .as_ref()
+            .is_some_and(PathEdge::is_wildcard)
+    }
+
+    /// The edges from the root down to `node`.
+    fn path(&self, mut node: usize) -> PartialPath {
+        let mut edges: Vec<PathEdge> = Vec::new();
+        while let (parent, Some(edge)) = &self.nodes[node] {
+            edges.push(edge.clone());
+            node = *parent;
+        }
+        edges.reverse();
+        PartialPath::new(edges)
+    }
+}
+
 impl Tnfa {
     pub fn compute_paths(&self, spec: &ParsingSpec) -> Vec<Path> {
         let tarjan: TarjanSccs = self.sccs();
@@ -352,13 +416,13 @@ impl Tnfa {
         now!(t2);
         trace!("paths...");
         let mut finished: Vec<Path> = Vec::new();
-        // TODO no ::new?
-        let mut seen_prefixes: FxHashSet<(PartialPath, NfaIdx)> = FxHashSet::default();
+        let mut prefixes: PrefixTrie = PrefixTrie::new();
+        // A prefix reaching a state by two routes continues identically from both.
+        let mut seen_prefixes: FxHashSet<(usize, NfaIdx)> = FxHashSet::default();
         {
             now!(t_start);
-            let mut stack: Vec<(PartialPath, &NfaState)> =
-                vec![(PartialPath::new(Vec::new()), &self[NfaIdx::BEGIN])];
-            while let Some((prefix_path, current)) = stack.pop() {
+            let mut stack: Vec<(usize, &NfaState)> = vec![(PrefixTrie::ROOT, &self[NfaIdx::BEGIN])];
+            while let Some((prefix, current)) = stack.pop() {
                 now!(t_current);
 
                 if millis!(t_start, t_current) > PATH_TIMEOUT_MILLIS {
@@ -367,16 +431,13 @@ impl Tnfa {
                 }
 
                 if let Some((rule_idx, _)) = current.maybe_accepting_data {
-                    finished.push(prefix_path.finish(rule_idx));
+                    finished.push(prefixes.path(prefix).finish(rule_idx));
                     continue;
                 }
                 for (next_path, next_idx) in cache[current.idx.0].as_ref().unwrap().iter() {
-                    let mut path: PartialPath = PartialPath::new(Vec::from_iter(
-                        prefix_path.iter().cloned().chain(next_path.iter().cloned()),
-                    ));
-                    path.condense();
-                    if seen_prefixes.insert((path.clone(), *next_idx)) {
-                        stack.push((path, &self[*next_idx]));
+                    let extended: usize = prefixes.extend(prefix, next_path);
+                    if seen_prefixes.insert((extended, *next_idx)) {
+                        stack.push((extended, &self[*next_idx]));
                     }
                 }
             }
