@@ -33,6 +33,7 @@ mod test;
 
 use std::collections::BTreeMap;
 
+use rustc_hash::FxHashMap;
 use tracing::info;
 
 use crate::parsing_spec::ParsingSpec;
@@ -202,6 +203,18 @@ impl PlacementTable {
 
         for (run_index, run) in runs.iter().enumerate() {
             let mut for_run: Vec<Placement> = Vec::new();
+            let run_characters: Vec<char> = run.text.chars().collect();
+            let run_boundaries: Vec<usize> =
+                Vec::from_iter(run.text.char_indices().map(|(byte, _)| byte));
+            let run_finder: memchr::memmem::Finder<'_> =
+                memchr::memmem::Finder::new(run.text.as_bytes());
+
+            // A shape often repeats the same variable hundreds of times. Fit checks depend only
+            // on the rule name, the piece and its pinning, so compute them once per distinct name
+            // for this run rather than once per reference. Both maps are filled lazily: a name
+            // only pays for a check when an occurrence of it actually reaches that check.
+            let mut whole_fits: FxHashMap<&str, bool> = FxHashMap::default();
+            let mut prefix_fits: FxHashMap<&str, Vec<bool>> = FxHashMap::default();
 
             for (index, part) in model.parts.iter().enumerate() {
                 match part {
@@ -210,9 +223,10 @@ impl PlacementTable {
                         for start_offset in usable_occurrences(
                             text,
                             &run.text,
+                            &run_finder,
                             previous_exits.get(&index).map(Vec::as_slice).unwrap_or(&[]),
                         ) {
-                            let end_offset: usize = start_offset + run.text.chars().count();
+                            let end_offset: usize = start_offset + run_characters.len();
 
                             // A start-anchored run must be the first thing the message emits:
                             // nothing may precede it in this part, nor in any earlier part.
@@ -223,8 +237,7 @@ impl PlacementTable {
                             }
                             // And symmetrically for the end.
                             if run.anchored_end
-                                && ((end_offset != text.chars().count())
-                                    || !model.can_end_at(index))
+                                && ((end_offset != char_count(text)) || !model.can_end_at(index))
                             {
                                 continue;
                             }
@@ -242,7 +255,7 @@ impl PlacementTable {
                         // itself as the run's leading piece, and the following parts supply the
                         // rest.
                         for_run.extend(Self::straddles_from_text(
-                            spec, model, run, index, text, fits,
+                            spec, model, run, &run_characters, &run_boundaries, index, text, fits,
                         )?);
                     },
                     ShapePart::Variable(variable) => {
@@ -252,15 +265,21 @@ impl PlacementTable {
                         // contain it: without that a query of `N*` would be placed in a rule
                         // matching `WARN`. The end is the mirror image; anchored at both ends the
                         // rule must match the run exactly, with nothing around it.
-                        let fits_here: bool = {
-                            let pinned: Pinned = Pinned {
-                                start: run.anchored_start,
-                                end: run.anchored_end,
-                            };
-                            (!run.anchored_start || model.can_start_at(index))
-                                && (!run.anchored_end || model.can_end_at(index))
-                                && fits.matches_piece(spec, &variable.name, &run.text, pinned)
-                        };
+                        let anchors_ok: bool = (!run.anchored_start || model.can_start_at(index))
+                            && (!run.anchored_end || model.can_end_at(index));
+                        let fits_here: bool = anchors_ok
+                            && *whole_fits.entry(variable.name.as_str()).or_insert_with(|| {
+                                characters_fit(variable, &run_characters)
+                                    && fits.matches_piece(
+                                        spec,
+                                        &variable.name,
+                                        &run.text,
+                                        Pinned {
+                                            start: run.anchored_start,
+                                            end: run.anchored_end,
+                                        },
+                                    )
+                            });
                         if fits_here {
                             // Wholly inside a rule: no fixed position within the part.
                             for_run.push(Placement::within_part(
@@ -274,7 +293,32 @@ impl PlacementTable {
 
                         // Straddle: this rule supplies a leading piece of the run, and the
                         // following parts supply the rest.
-                        for_run.extend(Self::straddles_from(spec, model, run, index, fits)?);
+                        if !(run.anchored_start && !model.can_start_at(index)) {
+                            let prefixes: &[bool] = prefix_fits
+                                .entry(variable.name.as_str())
+                                .or_insert_with(|| {
+                                    let mut prefixes: Vec<bool> = vec![false];
+                                    for split in 1..run_characters.len() {
+                                        if !variable.charset.contains(run_characters[split - 1]) {
+                                            break;
+                                        }
+                                        prefixes.push(fits.matches_piece(
+                                            spec,
+                                            &variable.name,
+                                            &run.text[..run_boundaries[split]],
+                                            Pinned {
+                                                start: run.anchored_start,
+                                                end: true,
+                                            },
+                                        ));
+                                    }
+                                    prefixes
+                                });
+                            for_run.extend(Self::straddles_from(
+                                spec, model, run, &run_characters, &run_boundaries, index, fits,
+                                prefixes,
+                            )?);
+                        }
                     },
                 }
 
@@ -315,36 +359,36 @@ impl PlacementTable {
         spec: &ParsingSpec,
         model: &ShapeModel,
         run: &Run,
+        characters: &[char],
+        boundaries: &[usize],
         index: usize,
         text: &str,
         fits: &RunFitCache,
     ) -> Option<Vec<Placement>> {
-        let characters: Vec<char> = run.text.chars().collect::<Vec<_>>();
         let mut results: Vec<Placement> = Vec::new();
 
         // `split` is how many leading characters of the run the static text supplies; a proper
         // non-empty prefix, since the whole-run case is handled by the substring search.
         for split in 1..characters.len() {
-            let head: String = characters[..split].iter().collect::<String>();
-            if !text.ends_with(&head) {
+            let head: &str = &run.text[..boundaries[split]];
+            if !text.ends_with(head) {
                 continue;
             }
+            let text_len: usize = char_count(text);
             // A start-anchored run must be the first thing the message emits, so nothing may
             // precede it: every earlier part must be able to vanish, and the head must be the whole
             // of this text.
-            if run.anchored_start
-                && (!model.can_start_at(index) || (head.chars().count() != text.chars().count()))
-            {
+            if run.anchored_start && (!model.can_start_at(index) || (split != text_len)) {
                 continue;
             }
 
             // The head is a suffix of this text, so the run begins where that suffix begins.
-            let start_offset: usize = text.chars().count() - head.chars().count();
+            let start_offset: usize = text_len - split;
             let straddle: Straddle<'_> = Straddle {
                 spec,
                 model,
                 run,
-                characters: &characters,
+                characters,
                 fits,
                 start_part: index,
                 start_offset,
@@ -355,7 +399,7 @@ impl PlacementTable {
                 vec![Piece {
                     part: index,
                     offset: start_offset,
-                    text: head,
+                    text: String::from(head),
                     is_rule: false,
                 }],
             )?);
@@ -374,8 +418,11 @@ impl PlacementTable {
         spec: &ParsingSpec,
         model: &ShapeModel,
         run: &Run,
+        characters: &[char],
+        boundaries: &[usize],
         index: usize,
         fits: &RunFitCache,
+        prefix_fits: &[bool],
     ) -> Option<Vec<Placement>> {
         // A start-anchored run cannot begin part-way through a rule's output unless nothing can
         // precede that rule.
@@ -383,13 +430,15 @@ impl PlacementTable {
             return Some(Vec::new());
         }
 
-        let characters: Vec<char> = run.text.chars().collect::<Vec<_>>();
+        let ShapePart::Variable(_) = &model.parts[index] else {
+            unreachable!("straddles_from is only called for a variable");
+        };
         let mut results: Vec<Placement> = Vec::new();
         let straddle: Straddle<'_> = Straddle {
             spec,
             model,
             run,
-            characters: &characters,
+            characters,
             fits,
             start_part: index,
             // Begins inside a rule: no position within the part.
@@ -399,23 +448,11 @@ impl PlacementTable {
         // `split` is how many leading characters the rule supplies; it must be a non-empty proper
         // prefix, since `split == 0` and `split == len` are the non-straddling cases handled
         // elsewhere.
-        for split in 1..characters.len() {
-            let head: String = characters[..split].iter().collect::<String>();
-            // An anchored run pins the rule's start as well as its end, so the rule must match the
-            // piece exactly; otherwise `NIn*` would be split as `level=N` even though no level is
-            // just `N`.
-            let pinned: Pinned = Pinned {
-                start: run.anchored_start,
-                end: true,
-            };
-            if !fits.matches_piece(
-                spec,
-                model.parts[index].variable_name().expect("a variable"),
-                &head,
-                pinned,
-            ) {
+        for (split, &fits) in prefix_fits.iter().enumerate().skip(1) {
+            if !fits {
                 continue;
             }
+            let head: &str = &run.text[..boundaries[split]];
 
             results.extend(straddle.extend(
                 index + 1,
@@ -423,7 +460,7 @@ impl PlacementTable {
                 vec![Piece {
                     part: index,
                     offset: 0,
-                    text: head,
+                    text: String::from(head),
                     is_rule: true,
                 }],
             )?);
@@ -431,6 +468,13 @@ impl PlacementTable {
 
         Some(results)
     }
+}
+
+/// Whether every character of `characters` is within `variable`'s conservative charset.
+fn characters_fit(variable: &crate::search::decompose::Variable, characters: &[char]) -> bool {
+    characters
+        .iter()
+        .all(|character| variable.charset.contains(*character))
 }
 
 /// A position in the shape: a part, and a character offset within it.
@@ -618,14 +662,14 @@ impl Straddle<'_> {
         // A straddle's final piece starts at the beginning of its part (the run flows into it), so
         // the end offset is just that piece's length -- and is meaningless if the piece is a rule.
         let end_offset: usize = match last {
-            Some(piece) if !piece.is_rule => piece.text.chars().count(),
+            Some(piece) if !piece.is_rule => char_count(&piece.text),
             _ => 0,
         };
 
         if self.run.anchored_end {
             let ends_cleanly: bool = match (last, &self.model.parts[end_part]) {
                 (Some(piece), ShapePart::Static(text)) if !piece.is_rule => {
-                    end_offset == text.chars().count()
+                    end_offset == char_count(text)
                 },
                 _ => true,
             };
@@ -675,7 +719,7 @@ impl Straddle<'_> {
         match next {
             ShapePart::Static(text) => {
                 // The static text must supply the next characters from its very start.
-                let available: usize = text.chars().count();
+                let available: usize = char_count(text);
                 let take: usize = available.min(remaining.len());
                 let head: String = remaining[..take].iter().collect::<String>();
                 if !text.starts_with(&head) {
@@ -700,7 +744,6 @@ impl Straddle<'_> {
             },
             ShapePart::Variable(variable) => {
                 let mut results: Vec<Placement> = Vec::new();
-                let remaining: String = remaining.iter().collect::<String>();
 
                 // The rule finishes the run: it must *begin* with everything that remains. An
                 // end-anchored run additionally forbids the rule from emitting more afterwards, so
@@ -710,26 +753,32 @@ impl Straddle<'_> {
                     start: true,
                     end: self.run.anchored_end,
                 };
-                let finishes_here: bool = (!self.run.anchored_end || self.model.can_end_at(part))
-                    && self
+                if (!self.run.anchored_end || self.model.can_end_at(part))
+                    && remaining
+                        .iter()
+                        .all(|character| variable.charset.contains(*character))
+                {
+                    let remaining_text: String = remaining.iter().collect::<String>();
+                    if self
                         .fits
-                        .matches_piece(self.spec, &variable.name, &remaining, pinned);
-                if finishes_here {
-                    let mut pieces: Vec<Piece> = pieces.clone();
-                    pieces.push(Piece {
-                        part,
-                        offset: 0,
-                        text: remaining,
-                        is_rule: true,
-                    });
-                    results.push(Placement {
-                        start_part: self.start_part,
-                        end_part: part,
-                        start_offset: self.start_offset,
-                        // Ends inside a rule, so there is no position within the part.
-                        end_offset: 0,
-                        pieces,
-                    });
+                        .matches_piece(self.spec, &variable.name, &remaining_text, pinned)
+                    {
+                        let mut pieces: Vec<Piece> = pieces.clone();
+                        pieces.push(Piece {
+                            part,
+                            offset: 0,
+                            text: remaining_text,
+                            is_rule: true,
+                        });
+                        results.push(Placement {
+                            start_part: self.start_part,
+                            end_part: part,
+                            start_offset: self.start_offset,
+                            // Ends inside a rule, so there is no position within the part.
+                            end_offset: 0,
+                            pieces,
+                        });
+                    }
                 }
 
                 // Or the rule produces exactly a middle piece, and the run continues into the next
@@ -747,9 +796,14 @@ impl Straddle<'_> {
                 //     it cannot try them all, which poisons the table rather than dropping a
                 //     possible match.
                 for take in self.candidate_middle_lengths(part, consumed)? {
-                    let middle: String = self.characters[consumed..(consumed + take)]
+                    let candidate: &[char] = &self.characters[consumed..(consumed + take)];
+                    if !candidate
                         .iter()
-                        .collect::<String>();
+                        .all(|character| variable.charset.contains(*character))
+                    {
+                        continue;
+                    }
+                    let middle: String = candidate.iter().collect::<String>();
                     if !self.fits.matches_piece(
                         self.spec,
                         &variable.name,
@@ -809,29 +863,69 @@ impl Straddle<'_> {
 /// A long stretch of repeated characters (a banner of `=`, say) holds a run at very many
 /// overlapping offsets; keeping only these keeps a shape out of the [`MAX_PLACEMENTS_PER_RUN`] cap
 /// without losing a placement that matters.
-fn usable_occurrences(text: &str, run: &str, entries: &[usize]) -> Vec<usize> {
-    let run_len: usize = run.chars().count();
-    let text_len: usize = text.chars().count();
-    let occurrences: Vec<usize> = Vec::from_iter(
-        text.char_indices()
-            .enumerate()
-            .filter_map(|(offset, (byte, _))| text[byte..].starts_with(run).then_some(offset)),
-    );
+fn usable_occurrences(
+    text: &str,
+    run: &str,
+    finder: &memchr::memmem::Finder<'_>,
+    entries: &[usize],
+) -> Vec<usize> {
+    debug_assert!(!run.is_empty());
+    let run_len: usize = run.len();
+    let mut offsets: Vec<usize> = Vec::new();
 
-    let is_interior = |offset: usize| (0 < offset) && ((offset + run_len) < text_len);
-    let interior: Vec<usize> =
-        Vec::from_iter(occurrences.iter().copied().filter(|&o| is_interior(o)));
-    let mut offsets: Vec<usize> =
-        Vec::from_iter(occurrences.iter().copied().filter(|&o| !is_interior(o)));
+    // The flush occurrences are the only non-interior occurrences that matter for rendering.
+    if text.starts_with(run) {
+        offsets.push(0);
+    }
+    if text.ends_with(run) {
+        let start_byte: usize = text.len() - run_len;
+        offsets.push(char_count(&text[..start_byte]));
+    }
 
+    // For composition, only the earliest interior occurrence at or after each entry matters. Find
+    // it directly instead of enumerating every occurrence: shapes are mostly long static banners,
+    // and scanning their characters one by one was a large part of placement's cost. The finder
+    // uses a linear-time substring search; advancing by one character on a boundary match
+    // preserves overlapping matches.
     for &entry in std::iter::once(&0).chain(entries.iter()) {
-        let first_interior_at_or_after: usize = interior.partition_point(|&o| o < entry);
-        if let Some(&offset) = interior.get(first_interior_at_or_after) {
-            offsets.push(offset);
+        let entry_byte: usize = if entry == 0 {
+            0
+        } else {
+            let Some((byte, _)): Option<(usize, char)> = text.char_indices().nth(entry) else {
+                continue;
+            };
+            byte
+        };
+        let mut search_byte: usize = entry_byte;
+
+        while search_byte <= text.len() {
+            let Some(relative): Option<usize> = finder.find(&text.as_bytes()[search_byte..]) else {
+                break;
+            };
+            let absolute: usize = search_byte + relative;
+            if (absolute > 0) && (absolute + run_len < text.len()) {
+                offsets.push(entry + char_count(&text[entry_byte..absolute]));
+                break;
+            }
+            let step: usize = text[absolute..]
+                .chars()
+                .next()
+                .expect("absolute is a character boundary")
+                .len_utf8();
+            search_byte = absolute + step;
         }
     }
 
     offsets.sort_unstable();
     offsets.dedup();
     offsets
+}
+
+/// Character count of `text`, avoiding UTF-8 decoding for the ASCII shapes common in practice.
+pub(super) fn char_count(text: &str) -> usize {
+    if text.is_ascii() {
+        text.len()
+    } else {
+        text.chars().count()
+    }
 }

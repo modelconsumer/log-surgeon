@@ -331,3 +331,73 @@ fn placement_rows_are_relative_to_the_previous_run() {
         "the run `aaa` cannot follow `a` inside `aa`"
     );
 }
+
+/// The original, unoptimized occurrence selection, kept as a reference for differential tests.
+fn reference_usable_occurrences(text: &str, run: &str, entries: &[usize]) -> Vec<usize> {
+    let run_len: usize = run.chars().count();
+    let text_len: usize = text.chars().count();
+    let occurrences: Vec<usize> = Vec::from_iter(
+        text.char_indices()
+            .enumerate()
+            .filter_map(|(offset, (byte, _))| text[byte..].starts_with(run).then_some(offset)),
+    );
+
+    let is_interior = |offset: usize| (0 < offset) && ((offset + run_len) < text_len);
+    let interior: Vec<usize> =
+        Vec::from_iter(occurrences.iter().copied().filter(|&o| is_interior(o)));
+    let mut offsets: Vec<usize> =
+        Vec::from_iter(occurrences.iter().copied().filter(|&o| !is_interior(o)));
+
+    for &entry in std::iter::once(&0).chain(entries.iter()) {
+        let first_interior_at_or_after: usize = interior.partition_point(|&o| o < entry);
+        if let Some(&offset) = interior.get(first_interior_at_or_after) {
+            offsets.push(offset);
+        }
+    }
+
+    offsets.sort_unstable();
+    offsets.dedup();
+    offsets
+}
+
+fn strings_over(alphabet: &[char], max_len: usize) -> Vec<String> {
+    let mut all: Vec<String> = vec![String::new()];
+    let mut level: Vec<String> = vec![String::new()];
+    for _ in 0..max_len {
+        let mut next: Vec<String> = Vec::new();
+        for prefix in level.iter() {
+            for &character in alphabet.iter() {
+                let mut text: String = prefix.clone();
+                text.push(character);
+                next.push(text);
+            }
+        }
+        all.extend(next.iter().cloned());
+        level = next;
+    }
+    all
+}
+
+#[test]
+fn usable_occurrences_match_the_reference() {
+    let alphabet: [char; 3] = ['a', 'b', '\u{e9}'];
+    let texts: Vec<String> = strings_over(&alphabet, 4);
+    let runs: Vec<String> = strings_over(&alphabet, 3)
+        .into_iter()
+        .filter(|run| !run.is_empty())
+        .collect();
+    let entry_lists: [&[usize]; 5] = [&[], &[0], &[1, 2], &[2, 0, 99], &[3]];
+
+    for text in texts.iter() {
+        for run in runs.iter() {
+            let finder = memchr::memmem::Finder::new(run.as_bytes());
+            for entries in entry_lists.iter() {
+                assert_eq!(
+                    reference_usable_occurrences(text, run, entries),
+                    usable_occurrences(text, run, &finder, entries),
+                    "text={text:?} run={run:?} entries={entries:?}",
+                );
+            }
+        }
+    }
+}
