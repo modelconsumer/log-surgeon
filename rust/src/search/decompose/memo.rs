@@ -62,6 +62,12 @@ impl<K: Ord, V: Clone> Memo<K, V> {
         self.entries.lock().unwrap().len()
     }
 
+    /// The sum of each stored value's size, as reported by `len`.
+    #[must_use]
+    pub fn len_by(&self, len: impl Fn(&V) -> usize) -> usize {
+        self.entries.lock().unwrap().values().map(len).sum()
+    }
+
     /// Whether nothing is stored yet.
     #[must_use]
     pub fn is_empty(&self) -> bool {

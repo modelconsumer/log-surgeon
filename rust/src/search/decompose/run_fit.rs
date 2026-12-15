@@ -14,12 +14,15 @@
 //! it is cached and reused by every shape that mentions the rule. In the same corpus there are
 //! 14,501 rule references but only 111 distinct rule names.
 //!
-//! Each question is a search query against the rule: `*piece*`, `piece*`, `*piece`, or `piece` --
-//! so it is answered by [`crate::search::SearchString::search_by_name`], and the same four-pinning
-//! generalisation in [`Pinned`] is what every placement case asks.
+//! Each question is a search language-intersection test against the rule: `*piece*`, `piece*`,
+//! `*piece`, or `piece` -- the same four-pinning generalisation in [`Pinned`] that every placement
+//! case asks. The query's NFA is intersected with each rule row's cached NFA; only whether the
+//! intersection is non-empty is needed, so no paths or interpretations are materialized.
 
 #[cfg(test)]
 mod test;
+
+use std::sync::Arc;
 
 use crate::nfa::Tnfa;
 use crate::parsing_spec::ParsingSpec;
@@ -27,6 +30,7 @@ use crate::regex::Regex;
 use crate::search::SearchString;
 use crate::search::SymbolicChar;
 use crate::search::decompose::memo::Memo;
+use crate::search::render_query_string;
 
 /// Which ends of the rule's match the piece pins.
 ///
@@ -83,10 +87,18 @@ pub enum Side {
 /// The query string is the cache key: escaped literals and wildcard-bearing values cannot collide,
 /// because an escaped `\*` is never bare `*`.
 #[derive(Clone, Debug, Default)]
+struct SlackEntry {
+    before: Memo<Box<str>, bool>,
+    after: Memo<Box<str>, bool>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct RunFitCache {
-    matched: Memo<(Box<str>, Box<str>), bool>,
-    /// [`RunFitCache::has_slack`], keyed by `(name, value as rendered, side)`.
-    slack: Memo<(Box<str>, Box<str>, Side), bool>,
+    /// Keyed by rule name, then wrapped query. Nesting lets hits borrow both strings without
+    /// allocating cache-key boxes.
+    matched: Memo<Box<str>, Arc<Memo<Box<str>, bool>>>,
+    /// [`RunFitCache::has_slack`], keyed by name, then rendered value, with a side-specific map.
+    slack: Memo<Box<str>, Arc<SlackEntry>>,
 }
 
 impl RunFitCache {
@@ -145,11 +157,17 @@ impl RunFitCache {
         value: &[SymbolicChar],
         side: Side,
     ) -> bool {
-        let rendered: String = String::from_iter(value.iter().map(ToString::to_string));
-        let key: (Box<str>, Box<str>, Side) = (Box::from(name), Box::from(rendered), side);
-        self.slack.get_or_insert_with(&key, || {
-            let rows = spec.rules_for_name(name);
-            if rows.is_empty() {
+        let rendered: String = render_query_string(value);
+        let entries: Arc<SlackEntry> = self
+            .slack
+            .get_or_insert_with(name, || Arc::new(SlackEntry::default()));
+        let cache: &Memo<Box<str>, bool> = match side {
+            Side::Before => &entries.before,
+            Side::After => &entries.after,
+        };
+        cache.get_or_insert_with(rendered.as_str(), || {
+            let rule_nfas: Arc<Vec<Tnfa>> = spec.rule_nfas_for_name(name);
+            if rule_nfas.is_empty() {
                 return true;
             }
 
@@ -167,18 +185,16 @@ impl RunFitCache {
             }
             let pattern: Tnfa = Tnfa::for_regex(&Regex::Sequence(items));
 
-            rows.iter().any(|&(info, regex)| {
-                Tnfa::for_single_rule(info.root_idx, regex, &[])
-                    .intersect::<false>(&pattern)
-                    .is_some()
-            })
+            rule_nfas
+                .iter()
+                .any(|rule_nfa| rule_nfa.intersect::<false>(&pattern).is_some())
         })
     }
 
     /// The number of cached `(name, query)` pairs.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.matched.len()
+        self.matched.len_by(|entries| entries.len())
     }
 
     #[must_use]
@@ -193,11 +209,25 @@ impl RunFitCache {
 
     /// The memoized answer for `(name, query)`, computing on a miss.
     fn get(&self, spec: &ParsingSpec, name: &str, query: &str) -> bool {
-        let key: (Box<str>, Box<str>) = (Box::from(name), Box::from(query));
-        self.matched.get_or_insert_with(&key, || {
-            SearchString::parse(query)
-                .map(|parsed| !parsed.search_by_name(spec, name).is_empty())
-                .unwrap_or(false)
+        let entries: Arc<Memo<Box<str>, bool>> = self
+            .matched
+            .get_or_insert_with(name, || Arc::new(Memo::new()));
+        entries.get_or_insert_with(query, || {
+            if name.is_empty() {
+                return false;
+            }
+            let search: SearchString = match SearchString::parse(query) {
+                Ok(search) => search,
+                Err(_) => return false,
+            };
+            let rule_nfas: Arc<Vec<Tnfa>> = spec.rule_nfas_for_name(name);
+            if rule_nfas.is_empty() {
+                return false;
+            }
+            let search_nfa: Tnfa = Tnfa::for_regex(&search.to_regex());
+            rule_nfas
+                .iter()
+                .any(|rule_nfa| rule_nfa.intersect::<true>(&search_nfa).is_some())
         })
     }
 }

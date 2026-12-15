@@ -26,6 +26,7 @@ use crate::regex::Regex;
 use crate::regex::RegexError;
 use crate::regex::RegexPlaceholderLookup;
 use crate::search::decompose::ShapeModelCache;
+use crate::search::decompose::memo::Memo;
 use crate::utils::utf8::lead_byte_of;
 
 /// A blank [`ParsingSpec`], used for default values that require a `'static` spec reference.
@@ -43,6 +44,7 @@ pub static BLANK: ParsingSpec = ParsingSpec {
     scan: ByteSet::Empty,
     unanchored_scan: None,
     shape_models: ShapeModelCache::new(),
+    rule_nfas: Memo::new(),
 };
 
 #[derive(Debug, Clone)]
@@ -321,6 +323,7 @@ impl ParsingSpecBuilder {
             scan,
             unanchored_scan,
             shape_models: ShapeModelCache::new(),
+            rule_nfas: Memo::new(),
         }
     }
 }
@@ -379,6 +382,8 @@ pub struct ParsingSpec {
     /// A spec is long-lived and typically searched repeatedly against the same set of shapes, so
     /// this turns a per-query cost into a per-shape one. See [`ShapeModelCache`].
     shape_models: ShapeModelCache,
+    /// Per-rule NFAs used by rule-fit checks, built on demand and shared across queries.
+    rule_nfas: Memo<Box<str>, Arc<Vec<Tnfa>>>,
 }
 
 impl ParsingSpec {
@@ -387,6 +392,17 @@ impl ParsingSpec {
     /// The shape-model cache backing [`crate::search::SearchString::search_by_log_shapes`].
     pub fn shape_models(&self) -> &ShapeModelCache {
         &self.shape_models
+    }
+
+    /// The NFAs of the rule rows named `name`, built once per spec and reused by search
+    /// decomposition's rule-fit checks.
+    pub(crate) fn rule_nfas_for_name(&self, name: &str) -> Arc<Vec<Tnfa>> {
+        self.rule_nfas.get_or_insert_with(name, || {
+            let rows: Vec<(&RuleInfo, &Regex)> = self.rules_for_name(name);
+            Arc::new(Vec::from_iter(rows.into_iter().map(|(info, regex)| {
+                Tnfa::for_single_rule(info.root_idx, regex, &[])
+            })))
+        })
     }
 
     /// Create a new [`Parser`] that shares this spec.

@@ -283,3 +283,73 @@ fn slack_is_what_the_rule_can_emit_beside_the_value() {
     // An unknown rule keeps its padding.
     assert!(cache.has_slack(&spec, "missing", &literal("a"), Side::Before));
 }
+
+fn engine_matches(spec: &ParsingSpec, name: &str, query: &str) -> bool {
+    SearchString::parse(query)
+        .map(|parsed| !parsed.search_by_name(spec, name).is_empty())
+        .unwrap_or(false)
+}
+
+#[test]
+fn queries_and_pieces_agree_with_the_engine() {
+    let spec: ParsingSpec = spec_with_rules(&[
+        ("digits", "[0-9]+"),
+        ("word", "[a-z]+"),
+        ("level", "INFO|WARN|ERROR"),
+        ("star", r"a\*b"),
+        ("slash", r"a\\b"),
+        ("num", "[0-9]+"),
+        ("num", "0x[0-9a-f]+"),
+        ("blockID", r"blk_(?<num>[0-9]+)"),
+    ]);
+    let cache: RunFitCache = RunFitCache::new();
+    let names: [&str; 9] = [
+        "digits", "word", "level", "star", "slash", "num", "blockID", "blockID.num", "missing",
+    ];
+    let queries: [&str; 13] = [
+        "", "*", "123", "*123*", "12*", "*12", "INFO", "IN*O", "a*b", r"a\*b", "0xff", "*a*a*",
+        r"\",
+    ];
+
+    for name in names {
+        for query in queries {
+            assert_eq!(
+                engine_matches(&spec, name, query),
+                cache.matches_query(&spec, name, query),
+                "name={name:?} query={query:?}",
+            );
+        }
+    }
+
+    let pieces: [&str; 6] = ["", "123", "INFO", "a*b", r"a\b", "\u{e9}"];
+    let pinnings: [Pinned; 4] = [
+        Pinned {
+            start: false,
+            end: false,
+        },
+        Pinned {
+            start: true,
+            end: false,
+        },
+        Pinned {
+            start: false,
+            end: true,
+        },
+        Pinned {
+            start: true,
+            end: true,
+        },
+    ];
+    for name in names {
+        for piece in pieces {
+            for pinned in pinnings {
+                let query: String = pinned.wrap(piece);
+                assert_eq!(
+                    engine_matches(&spec, name, &query),
+                    cache.matches_piece(&spec, name, piece, pinned),
+                    "name={name:?} piece={piece:?} pinned={pinned:?}",
+                );
+            }
+        }
+    }
+}
