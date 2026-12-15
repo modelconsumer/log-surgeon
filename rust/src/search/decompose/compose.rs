@@ -56,7 +56,9 @@ use crate::search::decompose::RunFitCache;
 use crate::search::decompose::ShapeModel;
 use crate::search::decompose::ShapePart;
 use crate::search::decompose::placement::Reachability;
+use crate::search::decompose::placement::char_count;
 use crate::search::decompose::run_fit::Side;
+use crate::search::render_query_string;
 
 /// One complete way the query's literal text maps onto a shape.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -170,6 +172,11 @@ impl Composition {
         model: &ShapeModel,
         query: &Query<'_>,
     ) -> Vec<(String, String)> {
+        // A capture can only need verification when it received more than one piece. This cheap
+        // check avoids rendering the whole shape for the common single-run/single-piece case.
+        if !self.captures.iter().any(|capture| capture.pieces.len() > 1) {
+            return Vec::new();
+        }
         Vec::from_iter(
             self.rendered_parts(model, query)
                 .into_iter()
@@ -179,10 +186,7 @@ impl Composition {
                             // `Display` escapes the characters a query treats specially, so the
                             // value round-trips through `SearchString::parse` as the literal text
                             // it stands for.
-                            Some((
-                                variable.name.clone(),
-                                String::from_iter(rendered.value.iter().map(ToString::to_string)),
-                            ))
+                            Some((variable.name.clone(), render_query_string(&rendered.value)))
                         },
                         _ => None,
                     }
@@ -223,40 +227,53 @@ impl Composition {
             return Vec::new();
         };
 
-        let pieces_by_part: BTreeMap<usize, &[PieceRef]> = (0..model.parts.len())
-            .map(|part| (part, self.pieces_for(part)))
-            .collect();
-
-        let emitted: Vec<usize> = (0..=window_end).collect();
+        let num_parts: usize = window_end + 1;
+        let mut pieces_by_part: Vec<Option<&[PieceRef]>> = vec![None; num_parts];
+        for capture in self.captures.iter() {
+            if (capture.part < num_parts) && pieces_by_part[capture.part].is_none() {
+                pieces_by_part[capture.part] = Some(&capture.pieces);
+            }
+        }
+        for literal in self.literals.iter() {
+            if (literal.part < num_parts) && pieces_by_part[literal.part].is_none() {
+                pieces_by_part[literal.part] = Some(&literal.pieces);
+            }
+        }
+        let mut literal_by_part: Vec<Option<&Literal>> = vec![None; num_parts];
+        for literal in self.literals.iter() {
+            if (literal.part < num_parts) && literal_by_part[literal.part].is_none() {
+                literal_by_part[literal.part] = Some(literal);
+            }
+        }
 
         // The run touching the character just before each emitted part, and the one just after:
         // from one forward pass and one reverse pass respectively.
-        let mut preceding: Vec<Option<usize>> = Vec::with_capacity(emitted.len());
-        let mut previous: Option<usize> = None;
-        for &part in emitted.iter() {
-            preceding.push(previous);
-            if let Some(last) = pieces_by_part[&part].last() {
-                previous = Some(last.run);
-            }
-        }
-        let mut following: Vec<Option<usize>> = vec![None; emitted.len()];
+        let mut following: Vec<Option<usize>> = vec![None; num_parts];
         let mut next: Option<usize> = None;
-        for index in (0..emitted.len()).rev() {
-            following[index] = next;
-            if let Some(first) = pieces_by_part[&emitted[index]].first() {
+        for part in (0..num_parts).rev() {
+            following[part] = next;
+            if let Some(first) = pieces_by_part[part].and_then(|pieces| pieces.first()) {
                 next = Some(first.run);
             }
         }
 
-        let mut rendered: Vec<RenderedPart> = Vec::with_capacity(emitted.len());
+        // Merge consecutive static parts as they are rendered, since
+        // [`Interpretation::invariants`] forbids two static sub-queries in a row. A capture is
+        // never merged: its position is what identifies which rule reference it is.
+        //
+        // The only way two static parts are adjacent is a genuinely-adjacent pair (`a%%b` escapes a
+        // `%` as text): each value glob-matches its own text exactly, so the concatenation
+        // glob-matches the concatenated text.
+        let mut merged: Vec<RenderedPart> = Vec::with_capacity(num_parts);
+        let mut previous: Option<usize> = None;
 
-        for (index, &part) in emitted.iter().enumerate() {
+        for part in 0..num_parts {
+            let pieces: &[PieceRef] = pieces_by_part[part].unwrap_or(&[]);
             // Static text's value must glob-match that text exactly; a rule is padded by what the
             // query permits instead. See `symbolic_value_of`.
             let padding: Padding = match &model.parts[part] {
                 ShapePart::Static(_) => {
-                    let literal: Option<&Literal> =
-                        self.literals.iter().find(|literal| literal.part == part);
+                    let literal: Option<&Literal> = literal_by_part[part];
                     Padding::Static {
                         before: literal.is_some_and(|literal| literal.pad_before),
                         after: literal.is_some_and(|literal| literal.pad_after),
@@ -265,61 +282,35 @@ impl Composition {
                 ShapePart::Variable(_) => Padding::Rule,
             };
 
-            let value: Vec<SymbolicChar> = symbolic_value_of(
-                pieces_by_part[&part],
-                query,
-                preceding[index],
-                following[index],
-                padding,
-            );
+            let value: Vec<SymbolicChar> =
+                symbolic_value_of(pieces, query, previous, following[part], padding);
             // Pinned to the empty string with no text attributed: placement admitted the
             // composition only if every part an anchor pins this way can vanish (`can_start_at` /
             // `can_end_at`); see `symbolic_value_of`.
             debug_assert!(
-                !(value.is_empty() && pieces_by_part[&part].is_empty())
-                    || model.parts[part].can_be_empty(),
+                !(value.is_empty() && pieces.is_empty()) || model.parts[part].can_be_empty(),
                 "part {part} pinned to empty but cannot vanish"
             );
-            rendered.push(RenderedPart {
-                part,
-                value,
-                piece_count: pieces_by_part[&part].len(),
-            });
-        }
 
-        // Merge consecutive static parts into one, since [`Interpretation::invariants`] forbids two
-        // static sub-queries in a row. A capture is never merged: its position is what identifies
-        // which rule reference it is.
-        //
-        // The only way two static parts are adjacent is a genuinely-adjacent pair (`a%%b` escapes a
-        // `%` as text): each value glob-matches its own text exactly, so the concatenation
-        // glob-matches the concatenated text.
-        let mut merged: Vec<RenderedPart> = Vec::with_capacity(rendered.len());
-        for part in rendered.into_iter() {
-            if !model.parts[part.part].is_variable()
+            if !model.parts[part].is_variable()
                 && let Some(last) = merged.last_mut()
                 && !model.parts[last.part].is_variable()
             {
-                last.value =
-                    condense_wildcards(last.value.iter().chain(part.value.iter()).cloned());
-                last.piece_count += part.piece_count;
-                continue;
+                last.value = condense_wildcards(last.value.iter().chain(value.iter()).cloned());
+                last.piece_count += pieces.len();
+            } else {
+                merged.push(RenderedPart {
+                    part,
+                    value,
+                    piece_count: pieces.len(),
+                });
             }
-            merged.push(part);
+            if let Some(last) = pieces.last() {
+                previous = Some(last.run);
+            }
         }
 
         merged
-    }
-
-    /// The query text attributed to shape part `part`.
-    fn pieces_for(&self, part: usize) -> &[PieceRef] {
-        if let Some(capture) = self.captures.iter().find(|capture| capture.part == part) {
-            return &capture.pieces;
-        }
-        if let Some(literal) = self.literals.iter().find(|literal| literal.part == part) {
-            return &literal.pieces;
-        }
-        &[]
     }
 }
 
@@ -752,8 +743,7 @@ fn build_composition(model: &ShapeModel, table: &PlacementTable, choices: &[usiz
                 let (first_offset, _) = pieces.first().expect("non-empty");
                 let (last_offset, last) = pieces.last().expect("non-empty");
                 let pad_before: bool = 0 != *first_offset;
-                let pad_after: bool =
-                    (last_offset + last.text.chars().count()) < text.chars().count();
+                let pad_after: bool = (last_offset + char_count(&last.text)) < char_count(text);
                 literals.push(Literal {
                     part,
                     pieces: Vec::from_iter(pieces.into_iter().map(|(_, piece)| piece)),
