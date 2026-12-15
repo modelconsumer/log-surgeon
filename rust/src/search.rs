@@ -13,6 +13,7 @@ pub(crate) use interpretation::Tail;
 pub use query::SearchString;
 pub use query::SearchStringError;
 pub use query::SymbolicChar;
+pub(crate) use query::render_query_string;
 
 use crate::nfa::Path;
 use crate::nfa::PathComponent;

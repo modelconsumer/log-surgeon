@@ -229,8 +229,7 @@ impl LeafQuery {
     }
 
     fn new(fully_qualified_name: Arc<str>, symbolic_value: Vec<SymbolicChar>) -> Self {
-        let string_value: String =
-            String::from_iter(symbolic_value.iter().map(SymbolicChar::to_string));
+        let string_value: String = super::render_query_string(&symbolic_value);
         Self {
             fully_qualified_name,
             symbolic_value,

@@ -112,6 +112,29 @@ impl SymbolicChar {
             SymbolicChar::GlobStar => Regex::KleeneClosure(Box::new(Regex::AnyChar)),
         }
     }
+
+    /// Appends this symbol as query text, escaping the characters the query language treats
+    /// specially.
+    pub(crate) fn push_query_string(self, out: &mut String) {
+        match self {
+            Self::Literal(ch) => {
+                if matches!(ch, '*' | '\\') {
+                    out.push('\\');
+                }
+                out.push(ch);
+            },
+            Self::GlobStar => out.push('*'),
+        }
+    }
+}
+
+/// Renders `symbolic_value` as query text, escaping literal `*` and `\`.
+pub(crate) fn render_query_string(symbolic_value: &[SymbolicChar]) -> String {
+    let mut out: String = String::with_capacity(symbolic_value.len());
+    for &symbol in symbolic_value.iter() {
+        symbol.push_query_string(&mut out);
+    }
+    out
 }
 
 impl std::fmt::Debug for SymbolicChar {
