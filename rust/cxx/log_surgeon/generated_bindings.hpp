@@ -56,6 +56,10 @@ struct ParsingSpecBuilder;
 using RuleIdx = uint16_t;
 
 /// Can't use `std::range::Range` because it's not `#[repr(C)]`.
+///
+/// # Type Parameters
+///
+/// * `Idx` - Integer type of the range bounds.
 template <typename Idx>
 struct CRange {
     Idx start;
@@ -63,6 +67,10 @@ struct CRange {
 };
 
 /// A pointer-length pair with unchecked/untied lifetime.
+///
+/// # Type Parameters
+///
+/// * `T` - Element type of the C array.
 template <typename T>
 struct UncheckedCArray {
     T const* pointer;
@@ -172,6 +180,10 @@ extern "C" {
     void log_surgeon_enable_tracing();
 
     /// Get the matches of a log event.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'a` - Lifetime of the input referenced by the event's matches.
     Match const* log_surgeon_log_event_all_matches(LogEvent const* log_event, size_t* len);
 
     Box<LogEvent> log_surgeon_log_event_clone(LogEvent const* value);
@@ -179,9 +191,17 @@ extern "C" {
     void log_surgeon_log_event_drop(Box<LogEvent> value);
 
     /// Get the match indices of a log event.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'a` - Lifetime of the input referenced by the event.
     size_t const* log_surgeon_log_event_leaf_match_indices(LogEvent const* log_event, size_t* len);
 
     /// Create a (boxed) [`LogEvent`], for cached/reused return value for `log_surgeon_parser_next`.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'a` - Lifetime of the borrowed input referenced by the blank event.
     Box<LogEvent> log_surgeon_log_event_new();
 
     Box<Parser> log_surgeon_parser_clone(Parser const* value);
@@ -189,6 +209,11 @@ extern "C" {
     void log_surgeon_parser_drop(Box<Parser> value);
 
     /// See [`Parser::next_event`].
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'parser` - Lifetime of the parser borrow and the returned event's references.
+    /// * `'input` - Lifetime of the input buffer backing the returned event.
     bool log_surgeon_parser_next(Parser* parser, CCharArray input, size_t* pos, LogEvent* out);
 
     /// See [`Parser::reset`].

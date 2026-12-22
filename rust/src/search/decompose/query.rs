@@ -17,6 +17,10 @@ use crate::search::SearchString;
 use crate::search::SymbolicChar;
 
 /// A parsed query, as the decomposer sees it.
+///
+/// # Type Parameters
+///
+/// * `'a` - Lifetime of the parsed query symbols referenced by `symbols`.
 #[derive(Debug)]
 pub struct Query<'a> {
     /// The symbols exactly as parsed; wildcards included.

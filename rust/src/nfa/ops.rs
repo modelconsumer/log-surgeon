@@ -13,6 +13,10 @@ use crate::nfa::Transitions;
 use crate::parsing_spec::RuleIdx;
 
 /// Used for [`Tnfa::intersect`].
+///
+/// # Type Parameters
+///
+/// * `'a` - Lifetime of the two NFAs whose states are paired.
 #[derive(Debug, Clone, Copy)]
 struct StatePair<'a> {
     nfas: (&'a Tnfa, &'a Tnfa),
@@ -121,6 +125,11 @@ impl Tnfa {
     /// stop early says so in `other` itself, by ending in a wildcard -- see
     /// [`crate::search::SearchString::search_by_log_shapes`], where deciding how much of `self`
     /// even needs building is the caller's job rather than this function's.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `FOR_SEARCH` - Whether `other` is a search NFA, keeping non-literal interval transitions
+    ///   maximal so search wildcards remain distinguishable from rule transitions.
     pub fn intersect<const FOR_SEARCH: bool>(&self, other: &Self) -> Option<Self> {
         let begin: NfaIdx = NfaIdx::BEGIN;
 

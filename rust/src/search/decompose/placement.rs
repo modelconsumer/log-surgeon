@@ -582,6 +582,10 @@ const MAX_PLACEMENTS_PER_RUN: usize = 2_048;
 
 /// A straddle in progress: one run, begun at a fixed position, being traced through the parts that
 /// follow. Holds what is invariant across the recursion in [`Self::extend`].
+///
+/// # Type Parameters
+///
+/// * `'a` - Lifetime of the specification, shape model, run, and caches being searched.
 struct Straddle<'a> {
     spec: &'a ParsingSpec,
     model: &'a ShapeModel,

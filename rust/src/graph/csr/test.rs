@@ -2,6 +2,10 @@ use super::*;
 use crate::utils::test::rng;
 
 /// The targets of `csr[source]`, sorted for order-independent comparison.
+///
+/// # Type Parameters
+///
+/// * `T` - Edge value type; only the targets are collected.
 fn targets<T: Copy>(csr: &Csr<T>, source: usize) -> Vec<usize> {
     let mut targets: Vec<usize> = Vec::from_iter(csr[source].iter().map(|edge| edge.target));
     targets.sort();

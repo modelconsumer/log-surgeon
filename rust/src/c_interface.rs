@@ -163,6 +163,11 @@ mod parser {
     use super::*;
 
     /// See [`Parser::next_event`].
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'parser` - Lifetime of the parser borrow and the returned event's references.
+    /// * `'input` - Lifetime of the input buffer backing the returned event.
     #[unsafe(no_mangle)]
     extern "C" fn log_surgeon_parser_next<'parser, 'input>(
         parser: &'parser mut Parser,
@@ -190,12 +195,20 @@ mod log_event {
     use super::*;
 
     /// Create a (boxed) [`LogEvent`], for cached/reused return value for `log_surgeon_parser_next`.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'a` - Lifetime of the borrowed input referenced by the blank event.
     #[unsafe(no_mangle)]
     extern "C" fn log_surgeon_log_event_new<'a>() -> Box<LogEvent<'a>> {
         Box::new(LogEvent::BLANK)
     }
 
     /// Get the matches of a log event.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'a` - Lifetime of the input referenced by the event's matches.
     #[unsafe(no_mangle)]
     extern "C" fn log_surgeon_log_event_all_matches<'a>(
         log_event: &LogEvent<'a>,
@@ -206,6 +219,10 @@ mod log_event {
     }
 
     /// Get the match indices of a log event.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'a` - Lifetime of the input referenced by the event.
     #[unsafe(no_mangle)]
     extern "C" fn log_surgeon_log_event_leaf_match_indices<'a>(
         log_event: &LogEvent<'a>,

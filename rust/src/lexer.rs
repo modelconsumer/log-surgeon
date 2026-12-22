@@ -64,6 +64,11 @@ impl Lexer {
     ///
     /// `dfa_execution` is cached memory/working space for the underlying DFA execution, and also
     /// contains the captured text for sub-rules. It should be created via [`TdfaExecution::new`].
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'spec` - Lifetime of the borrow of this lexer and its specification.
+    /// * `'input` - Lifetime of the input bytes borrowed by the returned token.
     pub fn next_token<'spec, 'input>(
         &'spec mut self,
         input: &'input [u8],
@@ -238,6 +243,11 @@ impl Lexer {
     /// # Panics
     ///
     /// Panics if the returned static text would not be valid UTF-8.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'spec` - Lifetime parameter carried by the returned token's specification reference.
+    /// * `'input` - Lifetime of the input bytes borrowed by the returned token.
     fn static_text_token<'spec, 'input>(
         input: &'input [u8],
         pos: &mut usize,
@@ -263,6 +273,11 @@ impl Lexer {
     /// `dfa_execution` when the rule has any.
     ///
     /// On return, `*pos` indexes the first character after the match.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'spec` - Lifetime of the specification borrow carried by the returned token.
+    /// * `'input` - Lifetime of the input bytes borrowed by the returned token.
     fn variable_token<'spec, 'input>(
         &'spec self,
         input: &'input [u8],

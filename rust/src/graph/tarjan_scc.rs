@@ -31,6 +31,14 @@ impl TarjanSccs {
     /// their original index in the input slice.
     ///
     /// See [`TarjanSccs`] for more details on the output.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'a` - Lifetime of the vertex data and the successor closure's borrow.
+    /// * `E` - Iterable of entry vertex indices.
+    /// * `T` - Vertex data type.
+    /// * `F` - Successor function type.
+    /// * `I` - Iterator of successor vertex indices.
     pub fn tarjan_scc<'a, E, T, F, I>(vertices: &'a [T], entries: E, successors: F) -> Self
     where
         T: 'a,
@@ -82,6 +90,13 @@ impl TarjanSccs {
     /// The recursion call-stack is implemented as a heap-allocated `Vec`/stack of frames; unlike
     /// iterative versions of tail-recursive functions, more bookkeeping is necessary to perform the
     /// "after-recursion" work.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'a` - Lifetime of the vertex data and the successor closure's borrow.
+    /// * `T` - Vertex data type.
+    /// * `F` - Successor function type.
+    /// * `I` - Iterator of successor vertex indices.
     fn strong_connect_iterative<'a, T, F, I>(
         &mut self,
         vertices: &'a [T],

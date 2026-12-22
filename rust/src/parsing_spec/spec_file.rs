@@ -39,6 +39,10 @@ pub enum ParsingSpecFileErrorKind {
 
 /// Currently, this is (almost) trivial, but this enum makes the intent more clear and allows for
 /// future additions.
+///
+/// # Type Parameters
+///
+/// * `'a` - Lifetime of the borrowed source line slices.
 #[derive(Debug)]
 enum SpecFileLine<'a> {
     Delimiters(&'a str),

@@ -17,6 +17,11 @@ use std::sync::Mutex;
 /// does not block other keys. Two threads racing on the same missing key may both compute it; that
 /// is wasted work but not a correctness problem, and is cheaper than holding the lock across the
 /// computation. So `compute` must be a pure function of the key.
+///
+/// # Type Parameters
+///
+/// * `K` - Key type stored in the ordered map.
+/// * `V` - Cached value type, cloned on lookup and insertion.
 #[derive(Debug)]
 pub struct Memo<K, V> {
     entries: Mutex<BTreeMap<K, V>>,
@@ -37,6 +42,10 @@ impl<K: Ord, V: Clone> Memo<K, V> {
     ///
     /// Looked up by reference, so a hit allocates nothing; the key is copied into a `K` only on a
     /// miss.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `Q` - Borrowed key type used for lookup, convertible to and ordered like `K`.
     pub fn get_or_insert_with<Q>(&self, key: &Q, compute: impl FnOnce() -> V) -> V
     where
         K: Borrow<Q> + From<Q::Owned>,

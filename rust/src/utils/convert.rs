@@ -1,4 +1,8 @@
 /// Crate-defined [`TryInto`] to get around Rust's forsaken orphan rules.
+///
+/// # Type Parameters
+///
+/// * `T` - Target type converted into.
 pub trait LocalTryInto<T> {
     type Error;
 

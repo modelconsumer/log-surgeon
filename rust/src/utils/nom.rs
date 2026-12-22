@@ -8,6 +8,12 @@ pub struct NomUtils;
 impl NomUtils {
     /// Parse and return a single `CHAR`, returning a [`NomErr::Error`] of
     /// `<E as ParseError>::from_char` otherwise.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'a` - Lifetime of the input string slice.
+    /// * `CHAR` - Character to match.
+    /// * `E` - Parse error type.
     pub fn parse_char<'a, const CHAR: char, E>(input: &'a str) -> IResult<&'a str, char, E>
     where
         E: ParseError<&'a str>,
@@ -32,6 +38,16 @@ impl NomUtils {
     ///
     /// See also:
     /// - [`nom::combinator::cut`].
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'a` - Lifetime of the input string slice.
+    /// * `OPEN` - Opening delimiter character.
+    /// * `CLOSE` - Closing delimiter character.
+    /// * `O` - Output type of the inner parser.
+    /// * `F` - Type of the inner parser.
+    /// * `G` - Type of the expected-closing-delimiter parser.
+    /// * `E` - Parse error type.
     pub fn surrounded_cut<'a, const OPEN: char, const CLOSE: char, O, F, G, E>(
         inside: F,
         expected_close: G,

@@ -77,6 +77,10 @@ impl Parser {
     /// input (and `*pos` as returned). Call [`Parser::reset`] before switching to a different input
     /// (or after refilling or moving the contents of the same buffer); otherwise this may panic
     /// (offsets out of range), or silently return a header that is not in the new input.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `AsBytes` - Byte-slice-like input type, accepted by reference or by value.
     pub fn next_event<AsBytes>(&mut self, input: &AsBytes, pos: &mut usize) -> Option<LogEvent<'_>>
     where
         AsBytes: AsRef<[u8]> + ?Sized,

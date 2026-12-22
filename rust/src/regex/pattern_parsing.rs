@@ -101,6 +101,10 @@ impl AnchoredRegex {
     /// The parsed expression is implicitly wrapped in a [`Regex::Capture`] named `base_name` (the
     /// root rule name), so that captures are numbered uniformly and the root rule itself has a
     /// [`CaptureInfo`] entry (id `0`).
+    ///
+    /// # Type Parameters
+    ///
+    /// * `T` - Placeholder lookup implementation.
     pub fn from_pattern_with_placeholders<T>(
         mut pattern: &str,
         base_name: Arc<str>,
@@ -190,6 +194,10 @@ impl Regex {
     /// Parse an unanchored regex pattern. Replaces placeholders with their subexpressions and
     /// numbers captures starting at `1` (`0` is reserved for the implicit root capture of an
     /// [`AnchoredRegex`]).
+    ///
+    /// # Type Parameters
+    ///
+    /// * `T` - Placeholder lookup implementation.
     pub fn from_pattern_with_placeholders<T>(
         pattern: &str,
         lookup: &mut T,
@@ -373,6 +381,11 @@ impl RegexErrorKind {
 
     /// Helper to create a "parser" that simply errors with this error kind. Used in
     /// [`nom::branch::alt`] fallbacks to generate more intuitive error messages.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'a` - Lifetime of the input string slice accepted by the returned parser.
+    /// * `T` - Output type returned by the returned parser.
     fn diagnostic<'a, T>(self) -> impl Fn(&'a str) -> ParsingResult<'a, T> {
         move |input| Err(self.clone().error(input))
     }
@@ -904,11 +917,23 @@ fn parse_digits(input: &str) -> ParsingResult<'_, u32> {
 // ==================================
 
 /// Helper version of [`NomUtils::parse_char`] with monomorphized error type.
+///
+/// # Type Parameters
+///
+/// * `CHAR` - Character to match.
 fn parse_char<const CHAR: char>(input: &str) -> ParsingResult<'_, char> {
     NomUtils::parse_char::<CHAR, RegexParsingError<'_>>(input)
 }
 
 /// Helper version of [`NomUtils::surrounded_cut`] with monomorphized error type.
+///
+/// # Type Parameters
+///
+/// * `'a` - Lifetime of the input string slice.
+/// * `OPEN` - Opening delimiter character.
+/// * `CLOSE` - Closing delimiter character.
+/// * `O` - Output type of the inner parser.
+/// * `F` - Type of the inner parser.
 fn surrounded_cut<'a, const OPEN: char, const CLOSE: char, O, F>(
     inside: F,
 ) -> impl Parser<&'a str, Output = O, Error = RegexParsingError<'a>>

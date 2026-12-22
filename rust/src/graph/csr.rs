@@ -2,6 +2,10 @@
 mod test;
 
 /// Compressed Sparse Row.
+///
+/// # Type Parameters
+///
+/// * `T` - Edge value type stored alongside each source and target.
 #[derive(Debug, Clone)]
 pub struct Csr<T> {
     offsets: Vec<usize>,

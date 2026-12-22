@@ -8,6 +8,11 @@ mod test_generated;
 ///
 /// Internally, just an ordered list of non-overlapping intervals; lookups are `O(log(n))` with
 /// binary search.
+///
+/// # Type Parameters
+///
+/// * `T` - Number type of the interval endpoints.
+/// * `V` - Value type associated with each interval.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct IntervalTree<T: Number, V> {
     intervals: Vec<(Interval<T>, V)>,
@@ -53,6 +58,10 @@ impl<T: Number, V> IntervalTree<T, V> {
     }
 
     /// Retain entries satisfying `predicate`.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `P` - Predicate type deciding whether each entry is kept.
     pub fn retain<P>(&mut self, predicate: P)
     where
         P: FnMut(&(Interval<T>, V)) -> bool,
@@ -64,6 +73,10 @@ impl<T: Number, V> IntervalTree<T, V> {
 impl<T: Number, V: Clone> IntervalTree<T, V> {
     /// Insert a new value for the given interval. The `policy` determines how to merge values where
     /// the new interval overlaps with existing intervals.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `P` - Merge policy implementing [`Policy<V>`].
     pub fn insert<P>(&mut self, new: Interval<T>, new_value: V, mut policy: P)
     where
         P: Policy<V>,
@@ -301,6 +314,10 @@ pub trait Number: Ord + std::fmt::Debug + Copy {
 
 /// When inserting a value with an overlapping interval into an [`IntervalTree`], a `Policy`
 /// determines how the existing and new values are combined.
+///
+/// # Type Parameters
+///
+/// * `T` - Value type combined when intervals overlap.
 pub trait Policy<T> {
     fn combine(&mut self, existing: &mut T, new: T);
 }
@@ -379,6 +396,10 @@ where
 }
 
 /// Use an arbitrary function to combine values.
+///
+/// # Type Parameters
+///
+/// * `T` - Function type used to combine overlapping values.
 #[derive(Debug)]
 pub struct PolicyFunction<T>(T);
 
@@ -423,6 +444,12 @@ mod serde {
             use ::serde::ser::SerializeSeq;
 
             /// One entry of an [`IntervalTree`], serialized as a map.
+            ///
+            /// # Type Parameters
+            ///
+            /// * `'a` - Lifetime of the borrowed value.
+            /// * `T` - Interval endpoint type.
+            /// * `V` - Value type stored in the entry.
             #[derive(Serialize)]
             struct Entry<'a, T, V> {
                 start: T,
@@ -452,6 +479,11 @@ mod serde {
             D: Deserializer<'de>,
         {
             /// One entry of an [`IntervalTree`], deserialized from a map.
+            ///
+            /// # Type Parameters
+            ///
+            /// * `T` - Interval endpoint type.
+            /// * `V` - Owned value type stored in the entry.
             #[derive(Deserialize)]
             struct Entry<T, V> {
                 start: T,

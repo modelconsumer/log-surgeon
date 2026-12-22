@@ -95,6 +95,10 @@ impl Tdfa {
     /// Newline is "always" an anchor character, since newlines are already (and necessarily) used
     /// to terminate/separate log events; an anchored rule should match the same in a log event,
     /// regardless of the log event's position in the entire log.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'input` - Lifetime of the input string borrowed by the returned [`MatchedRule`].
     pub fn execute_without_captures<'input>(
         &self,
         input: &'input str,
@@ -303,6 +307,11 @@ impl Tdfa {
     }
 
     /// Algorithm 3 in the [paper][tdfa].
+    ///
+    /// # Type Parameters
+    ///
+    /// * `WITH_TAGS` - Whether to build a capturing TDFA with tags and registers;
+    ///   when false, this is just the classical NFA to DFA construction.
     pub fn determinization<const WITH_TAGS: bool>(nfa: &Tnfa) -> Self {
         let tags: Vec<CaptureTag> = if WITH_TAGS {
             nfa.tags().iter().cloned().collect::<Vec<_>>()
@@ -531,6 +540,11 @@ impl Tdfa {
     }
 
     /// Algorithm 3 in the [paper][tdfa].
+    ///
+    /// # Type Parameters
+    ///
+    /// * `WITH_TAGS` - Whether the enclosing determinization is tracking capture tags;
+    ///   when false, tagged transitions are treated as ordinary epsilon transitions.
     fn epsilon_closure<const WITH_TAGS: bool>(
         nfa: &Tnfa,
         configurations: &Vec<(Configuration, Vec<(CaptureTag, SymbolicPosition)>)>,

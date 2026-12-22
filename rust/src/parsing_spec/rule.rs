@@ -104,6 +104,10 @@ impl RootRule {
     }
 
     /// Find matching (nested) captures matching exactly (the fragments of) a fully qualified name.
+    ///
+    /// # Type Parameters
+    ///
+    /// * `'a` - Lifetime of `self` and the regex and rule info references collected.
     pub fn find_capture<'a>(
         &'a self,
         current_regex: &'a Regex,

@@ -17,6 +17,10 @@ use std::iter::FusedIterator;
 /// Unlike [`Chars`](core::str::Chars), this accepts a raw `&[u8]`. Each call to [`Iterator::next`]
 /// or [`DoubleEndedIterator::next_back`] validates only the scalar it yields, so neither depends on
 /// the length of the remaining input.
+///
+/// # Type Parameters
+///
+/// * `'input` - Lifetime of the byte slice being iterated over.
 #[derive(Debug, Clone)]
 pub struct Utf8Chars<'input> {
     remaining: &'input [u8],

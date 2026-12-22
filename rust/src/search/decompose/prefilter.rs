@@ -68,6 +68,10 @@ impl ShapeModel {
 ///
 /// Flattening removes the need to track a character offset inside a static run, and makes indexed
 /// access `O(1)` (indexing a `String` by character position is not).
+///
+/// # Type Parameters
+///
+/// * `'a` - Lifetime of the variable reference borrowed from the shape model.
 #[derive(Clone, Copy, Debug)]
 enum Atom<'a> {
     /// A single static character, which a match must reproduce verbatim.
@@ -77,6 +81,10 @@ enum Atom<'a> {
 }
 
 /// The alignment problem for one (query, shape) pair.
+///
+/// # Type Parameters
+///
+/// * `'a` - Lifetime of the query symbols and flattened shape atoms.
 struct Solver<'a> {
     symbols: &'a [SymbolicChar],
     atoms: &'a [Atom<'a>],

@@ -11,6 +11,11 @@ use std::str::Utf8Error;
 
 /// Represents a C `T const*` pointer + `size_t` length as a single ABI-stable value; intended for
 /// receiving arguments from FFI.
+///
+/// # Type Parameters
+///
+/// * `'lifetime` - Lifetime of the borrowed Rust slice this view points into.
+/// * `T` - Element type of the C array.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct CArray<'lifetime, T> {
@@ -88,9 +93,17 @@ impl<T: Sync> std::ops::Deref for CArray<'_, T> {
 
 /// A C char/byte array. In C, signedness of `char` is not guaranteed (but on x86 systems often
 /// signed), and as a byte array is not necessarily valid UTF-8.
+///
+/// # Type Parameters
+///
+/// * `'lifetime` - Lifetime of the borrowed character buffer.
 pub type CCharArray<'lifetime> = CArray<'lifetime, c_char>;
 
 /// A rust `&str` accessible in FFI; unlike [`CCharArray`], this is already guaranteed to be UTF-8.
+///
+/// # Type Parameters
+///
+/// * `'lifetime` - Lifetime of the borrowed UTF-8 string.
 #[derive(Debug, Clone, Copy)]
 #[repr(C)]
 pub struct CUtf8<'lifetime> {
@@ -158,6 +171,10 @@ impl std::ops::Deref for CUtf8<'_> {
 }
 
 /// Can't use `std::range::Range` because it's not `#[repr(C)]`.
+///
+/// # Type Parameters
+///
+/// * `Idx` - Integer type of the range bounds.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 #[repr(C)]
 pub struct CRange<Idx> {
@@ -197,6 +214,10 @@ impl<'lifetime> CCharArray<'lifetime> {
 }
 
 /// A pointer-length pair with unchecked/untied lifetime.
+///
+/// # Type Parameters
+///
+/// * `T` - Element type of the C array.
 #[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 #[repr(C)]
 pub struct UncheckedCArray<T> {

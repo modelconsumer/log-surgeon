@@ -70,6 +70,10 @@ impl ParsingSpecBuilder {
         }
     }
 
+    /// # Type Parameters
+    ///
+    /// * `LikeString` - String-like delimiter parameter convertible into `String`.
+    ///
     /// Panics if `delimiters` is empty.
     pub fn set_delimiters<LikeString>(&mut self, delimiters: LikeString) -> &mut Self
     where
@@ -90,6 +94,9 @@ impl ParsingSpecBuilder {
     ///
     /// - `"delimiters"`
     ///
+    /// # Type Parameters
+    ///
+    /// * `LikeString` - String-like rule name type convertible into `Arc<str>`.
     pub fn add_rule<LikeString>(
         &mut self,
         name: LikeString,
@@ -108,6 +115,9 @@ impl ParsingSpecBuilder {
     ///
     /// - `"delimiters"`
     ///
+    /// # Type Parameters
+    ///
+    /// * `LikeString` - String-like rule name type convertible into `Arc<str>`.
     pub fn add_rule_with_priority<LikeString>(
         &mut self,
         priority: i32,
@@ -127,6 +137,10 @@ impl ParsingSpecBuilder {
     }
 
     /// Adds an already-parsed rule; see [`ParsingSpecBuilder::add_rule_with_priority`].
+    ///
+    /// # Type Parameters
+    ///
+    /// * `LikeString` - String-like rule name type convertible into `Arc<str>`.
     pub fn add_rule_parsed<LikeString>(
         &mut self,
         priority: i32,
@@ -154,6 +168,9 @@ impl ParsingSpecBuilder {
     ///
     /// - `"delimiters"`
     ///
+    /// # Type Parameters
+    ///
+    /// * `LikeString` - String-like placeholder name type convertible into `String`.
     pub fn add_placeholder<LikeString>(
         &mut self,
         name: LikeString,
@@ -174,6 +191,10 @@ impl ParsingSpecBuilder {
         Ok(self)
     }
 
+    /// # Type Parameters
+    ///
+    /// * `LikeString` - String-like encoding name type convertible into `String`.
+    ///
     /// Panics if `name` is empty.
     pub fn add_encoding<LikeString>(
         &mut self,
