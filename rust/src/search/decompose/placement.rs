@@ -102,12 +102,27 @@ impl Placement {
     }
 
     /// Whether this placement needs no leaf constraint when its entire span is available.
-    pub(super) fn is_guaranteed(&self, model: &ShapeModel, run: &Run) -> bool {
-        // Placement checked that any parts outside an anchor *can* vanish. Requiring them to do
-        // so would still be a constraint. The same holds for an empty piece inside a straddle.
+    pub(super) fn is_guaranteed(
+        &self,
+        spec: &ParsingSpec,
+        model: &ShapeModel,
+        run: &Run,
+        fits: &RunFitCache,
+    ) -> bool {
+        // Placement checked that parts outside an anchor *can* vanish. Requiring them to do so
+        // would still be a constraint. Within a straddle even an empty piece must be proved.
         (!run.anchored_start || self.start_part == 0)
             && (!run.anchored_end || self.end_part + 1 == model.parts.len())
-            && self.pieces.iter().all(|piece| !piece.is_rule)
+            && self.pieces.iter().all(|piece| {
+                let Some(name) = model.parts[piece.part].variable_name() else {
+                    return true;
+                };
+                let pinned = Pinned {
+                    start: run.anchored_start || piece.part != self.start_part,
+                    end: run.anchored_end || piece.part != self.end_part,
+                };
+                fits.guarantees_piece(spec, name, &piece.text, pinned)
+            })
     }
 
     /// Whether this placement ends inside a rule, leaving no fixed position within the part.

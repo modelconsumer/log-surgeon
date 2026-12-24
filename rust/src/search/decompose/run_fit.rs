@@ -18,7 +18,11 @@
 //! `*piece`, or `piece` -- the same four-pinning generalisation in [`Pinned`] that every placement
 //! case asks. The query's NFA is intersected with each rule row's cached NFA; only whether the
 //! intersection is non-empty is needed, so no paths or interpretations are materialized.
+//!
+//! [`RunFitCache::guarantees_piece`] asks the stronger question: must *every* value fit? It looks
+//! for a counterexample using a deterministic literal matcher instead of the query NFA.
 
+mod guarantee;
 #[cfg(test)]
 mod test;
 
@@ -97,6 +101,8 @@ pub struct RunFitCache {
     /// Keyed by rule name, then wrapped query. Nesting lets hits borrow both strings without
     /// allocating cache-key boxes.
     matched: Memo<Box<str>, Arc<Memo<Box<str>, bool>>>,
+    /// Same keys as `matched`, but a possible match need not be a guarantee.
+    guaranteed: Memo<Box<str>, Arc<Memo<Box<str>, bool>>>,
     /// [`RunFitCache::has_slack`], keyed by name, then rendered value, with a side-specific map.
     slack: Memo<Box<str>, Arc<SlackEntry>>,
 }
@@ -131,6 +137,30 @@ impl RunFitCache {
         pinned: Pinned,
     ) -> bool {
         self.get(spec, name, &pinned.wrap(piece))
+    }
+
+    /// Whether every value of every rule named `name` fits the literal `piece` as pinned.
+    ///
+    /// Only `true` is a proof. Unknown names and exhausted proof budgets yield `false` too.
+    #[must_use]
+    pub(crate) fn guarantees_piece(
+        &self,
+        spec: &ParsingSpec,
+        name: &str,
+        piece: &str,
+        pinned: Pinned,
+    ) -> bool {
+        // Bound even the allocation of the cache key for an oversized literal.
+        if name.is_empty() || piece.len() > guarantee::MAX_PIECE_BYTES {
+            return false;
+        }
+        let entries: Arc<Memo<Box<str>, bool>> = self
+            .guaranteed
+            .get_or_insert_with(name, || Arc::new(Memo::new()));
+        entries.get_or_insert_with(pinned.wrap(piece).as_str(), || {
+            let rules: Arc<Vec<Tnfa>> = spec.rule_nfas_for_name(name);
+            guarantee::prove(&rules, piece, pinned)
+        })
     }
 
     /// Whether some match of the rule(s) named `name` is `value` with at least one more character
@@ -191,19 +221,21 @@ impl RunFitCache {
         })
     }
 
-    /// The number of cached `(name, query)` pairs.
+    /// The number of cached match and guarantee answers, excluding slack checks.
     #[must_use]
     pub fn len(&self) -> usize {
         self.matched.len_by(|entries| entries.len())
+            + self.guaranteed.len_by(|entries| entries.len())
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.matched.is_empty() && self.slack.is_empty()
+        self.matched.is_empty() && self.guaranteed.is_empty() && self.slack.is_empty()
     }
 
     pub fn clear(&self) {
         self.matched.clear();
+        self.guaranteed.clear();
         self.slack.clear();
     }
 

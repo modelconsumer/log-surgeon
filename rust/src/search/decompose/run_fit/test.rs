@@ -284,6 +284,139 @@ fn slack_is_what_the_rule_can_emit_beside_the_value() {
     assert!(cache.has_slack(&spec, "missing", &literal("a"), Side::Before));
 }
 
+const CONTAINS: Pinned = Pinned {
+    start: false,
+    end: false,
+};
+const PREFIX: Pinned = Pinned {
+    start: true,
+    end: false,
+};
+const SUFFIX: Pinned = Pinned {
+    start: false,
+    end: true,
+};
+const EXACT: Pinned = Pinned {
+    start: true,
+    end: true,
+};
+
+#[test]
+fn guarantees_agree_with_every_value_of_finite_rules() {
+    let spec: ParsingSpec = spec_with_rules(&[
+        ("mixed", "a[ab]a"),
+        ("mixed", "aaaba|ababa"),
+        ("fixed", "ababa"),
+        ("wide", "[a-c]b"),
+        ("bounded", "a{1,3}b"),
+    ]);
+    let cache: RunFitCache = RunFitCache::new();
+    let languages: [(&str, &[&str]); 4] = [
+        ("mixed", &["aaa", "aba", "aaaba", "ababa"]),
+        ("fixed", &["ababa"]),
+        ("wide", &["ab", "bb", "cb"]),
+        ("bounded", &["ab", "aab", "aaab"]),
+    ];
+    for (name, values) in languages {
+        for piece in [
+            "", "a", "b", "aa", "ab", "ba", "aba", "aab", "ababa", "ababaa",
+        ] {
+            for pinned in [CONTAINS, PREFIX, SUFFIX, EXACT] {
+                let expected: bool = values.iter().all(|&value| match pinned {
+                    CONTAINS => value.contains(piece),
+                    PREFIX => value.starts_with(piece),
+                    SUFFIX => value.ends_with(piece),
+                    EXACT => value == piece,
+                });
+                assert_eq!(
+                    expected,
+                    cache.guarantees_piece(&spec, name, piece, pinned),
+                    "name={name} piece={piece:?} pinned={pinned:?}",
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn guarantees_follow_loops_tags_and_overlapping_matches() {
+    let spec: ParsingSpec = spec_with_rules(&[
+        ("outer", "<(?<inner>[^x]*ababa)>"),
+        ("outer", "<(?<inner>aba)>"),
+        ("repeat", "a+ab.*"),
+        ("tail", "aba[ab]*"),
+        ("choice", "a[a-b]b"),
+        ("other", "a[a-c]b"),
+        ("escaped", "\u{E9}\\\\\\*\u{1F980}"),
+    ]);
+    let cache: RunFitCache = RunFitCache::new();
+    assert!(cache.guarantees_piece(&spec, "outer", "aba>", SUFFIX));
+    assert!(cache.guarantees_piece(&spec, "outer.inner", "aba", SUFFIX));
+    assert!(!cache.guarantees_piece(&spec, "outer.inner", "ababa", SUFFIX));
+    assert!(cache.guarantees_piece(&spec, "repeat", "aab", CONTAINS));
+    assert!(!cache.guarantees_piece(&spec, "repeat", "aab", PREFIX));
+    assert!(cache.guarantees_piece(&spec, "tail", "aba", PREFIX));
+    assert!(!cache.guarantees_piece(&spec, "tail", "aba", SUFFIX));
+    // Either choice of the middle character gives an occurrence, at different positions. A third
+    // character outside the literal alphabet breaks that guarantee.
+    assert!(cache.guarantees_piece(&spec, "choice", "ab", CONTAINS));
+    assert!(!cache.guarantees_piece(&spec, "other", "ab", CONTAINS));
+    assert!(cache.guarantees_piece(&spec, "escaped", "\u{E9}\\*\u{1F980}", EXACT));
+    assert!(!cache.guarantees_piece(&spec, "escaped", "\u{E9}*\u{1F980}", EXACT));
+}
+
+#[test]
+fn empty_guarantees_distinguish_nullable_from_empty_only() {
+    let spec: ParsingSpec = spec_with_rules(&[("outer", "<(?<inner>a*)>")]);
+    let cache: RunFitCache = RunFitCache::new();
+    for pinned in [CONTAINS, PREFIX, SUFFIX, EXACT] {
+        assert!(guarantee::prove(&[Tnfa::epsilon()], "", pinned));
+        assert!(!cache.guarantees_piece(&spec, "missing", "", pinned));
+        assert!(!cache.guarantees_piece(&spec, "outer.inner", "a", pinned));
+        assert_eq!(
+            !pinned.exact(),
+            cache.guarantees_piece(&spec, "outer.inner", "", pinned),
+        );
+    }
+}
+
+#[test]
+fn guarantee_budget_bounds_work_even_when_few_pairs_are_reachable() {
+    // Each wildcard interval branches on the whole literal alphabet. Most of the resulting pairs
+    // coincide, but the walk should still give up rather than promise the mandatory suffix.
+    let suffix: String = String::from_iter((0..512).map(|i| char::from_u32(i).unwrap()));
+    let mut items: Vec<Regex> = vec![Regex::AnyChar; 16];
+    items.extend(suffix.chars().map(Regex::Literal));
+    let rule: Tnfa = Tnfa::for_regex(&Regex::Sequence(items));
+    assert!(!guarantee::prove(
+        std::slice::from_ref(&rule),
+        &suffix,
+        SUFFIX
+    ));
+    assert!(guarantee::prove(&[rule], "\u{1FF}", SUFFIX));
+
+    let cache: RunFitCache = RunFitCache::new();
+    let oversized: String = "x".repeat(guarantee::MAX_PIECE_BYTES + 1);
+    assert!(!cache.guarantees_piece(&test_spec(), "word", &oversized, EXACT));
+    assert!(cache.is_empty());
+}
+
+#[test]
+fn guarantees_and_possible_matches_are_cached_separately() {
+    let spec: ParsingSpec = spec_with_rules(&[("var", "a|ab"), ("fixed", "a")]);
+    let cache: RunFitCache = RunFitCache::new();
+    assert!(!cache.guarantees_piece(&spec, "var", "a", EXACT));
+    assert!(!cache.is_empty());
+    assert!(cache.matches_piece(&spec, "var", "a", EXACT));
+    assert!(!cache.guarantees_piece(&spec, "var", "a", EXACT));
+    assert!(cache.guarantees_piece(&spec, "var", "a", PREFIX));
+    assert!(cache.guarantees_piece(&spec, "fixed", "a", EXACT));
+    assert_eq!(4, cache.len());
+    cache.clear();
+    assert!(cache.is_empty());
+    assert_eq!(0, cache.len());
+}
+
 fn engine_matches(spec: &ParsingSpec, name: &str, query: &str) -> bool {
     SearchString::parse(query)
         .map(|parsed| !parsed.search_by_name(spec, name).is_empty())

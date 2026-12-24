@@ -258,8 +258,19 @@ fn covers_row_predicates(general: &Interpretation, specific: &Interpretation) ->
         .filter(|leaf| !leaf.is_static_text())
         .all(|ours| {
             let next = theirs.next();
-            next.is_none_or(|leaf| leaf.fully_qualified_name == ours.fully_qualified_name)
-                && glob_contains(
+            if next.is_some_and(|leaf| leaf.fully_qualified_name != ours.fully_qualified_name) {
+                return false;
+            }
+            // The only universal nontrivial pieces in this sweep are punctuation mandated by
+            // `test_spec`. Prove those independently, without consulting the production matcher.
+            let guaranteed = match ours.fully_qualified_name.as_ref() {
+                "ipv4Addr" => "*.*",
+                "timestamp" => "*-*",
+                "path" => "/*",
+                _ => "*",
+            };
+            glob_contains(&ours.string_value, guaranteed)
+                || glob_contains(
                     &ours.string_value,
                     next.map_or("*", |leaf| &leaf.string_value),
                 )
@@ -306,13 +317,14 @@ fn decompose_never_drops_a_match() {
 				 engine={expected:?}\n  actual={actual:?}"
             );
 
-            // These fixtures have no universal rule pieces to erase. Each survivor must be an
-            // engine decomposition, but several engine paths can be covered by one survivor.
-            let expected_set = BTreeSet::from_iter(expected.iter().map(structure_of));
+            // Check both directions. A survivor may cover several engine alternatives, but must
+            // not introduce any new rows. These fixtures need no collective coverage proofs.
             for composed in &actual {
                 assert!(
-                    expected_set.contains(&structure_of(composed)),
-                    "unexpected {composed:?}: shape={shape:?} query={query_text:?}"
+                    expected
+                        .iter()
+                        .any(|theirs| covers_row_predicates(theirs, composed)),
+                    "extra {composed:?}: shape={shape:?} query={query_text:?} engine={expected:?}"
                 );
             }
             for engine in &expected {

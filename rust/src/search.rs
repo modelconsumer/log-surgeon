@@ -56,7 +56,8 @@ impl SearchString {
     /// Returns a disjunction of interpretations per shape, not every possible assignment of the
     /// query text. For each legal row, match the non-static leaf queries against the corresponding
     /// variables in order. All must match within an interpretation. A bare `*` still occupies a
-    /// variable position; omitted trailing variables are unconstrained.
+    /// variable position; omitted trailing variables are unconstrained. Predicates guaranteed by
+    /// every definition of a leaf may become `*`, so not every literal need appear in the result.
     ///
     /// Shape models are cached on `spec` (see [`ParsingSpec::shape_models`]), so searching the same
     /// shapes more than once reuses each built model instead of rebuilding it per query.

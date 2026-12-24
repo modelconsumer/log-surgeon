@@ -30,6 +30,7 @@ specification][parsing-spec] for user-facing concepts.
 - Tier 2: Composition
     - Placement
     - Composition
+    - Guaranteed placements
     - Rendering
     - Budgets
 - Tier 3: The Engine
@@ -284,6 +285,15 @@ A piece is asked about as a search query, with `*` standing for an unpinned end:
 of pinnings ([`Pinned { start, end }`][run-fit]), so placement asks *only* what it needs --
 `matches_piece` per split point -- rather than one simulation per split of the run.
 
+`guarantees_piece` asks the stronger question for the same four pinnings: does **every** legal value
+match? Walk the product of each cached rule TNFA and a deterministic literal matcher. A reachable
+accepting rule state with a non-accepting matcher state is a counterexample. A pinned start makes a
+mismatch permanent; otherwise the matcher tracks the longest suffix matching a literal prefix using
+KMP failure links. A full match is permanent only for an unpinned end. On each interval, distinguish
+literal characters and one class for everything else. Including non-scalars in that class can only
+lose proofs. Memoize this answer separately: one accepting rule suffices for feasibility, but all
+must pass for a guarantee.
+
 ### Tier 1: Rejection
 
 ```rust
@@ -351,13 +361,13 @@ general (a chain of back-to-back rules can split a run exponentially many ways).
 
 [`compose`][compose] chooses one placement per run such that they run left to right and do not
 overlap. The state is `(run index, earliest usable position)`. A position is a `(part, char offset)`
-pair. Offsets distinguish non-overlapping occurrences within static text. Inside a rule the offset is
-always zero: several runs might fit in one value, but their actual offsets are unknown.
+pair. Offsets distinguish occurrences within static text. Inside a rule the offset is always zero:
+several runs might fit in one value, but their actual offsets are unknown.
 
 **Frontier invariant:** if a suffix can be placed from a position, it can also be placed from any
 earlier position. Store just the latest such position per suffix. Starting with the end of the shape
 for the empty suffix, walk backwards. For each run, take the maximum start among placements whose
-`next_available()` is at or before the next frontier. No such placement means the shape cannot match.
+`next_available()` is at or before the next frontier. If none qualify, the shape cannot match.
 This is exact for placement order, not for shared rule values. A capture holding pieces of several
 runs is re-verified against the rule as a whole: `INFO|WARN` admits either run but not both.
 
@@ -367,6 +377,17 @@ A placement is **guaranteed** if, given its entire span, it can satisfy its run 
 A run entirely in static text qualifies unless an anchor would force earlier or later variables to
 vanish. For example, `a*` on `%optional.pad%a` can start in fixed text only when the variable is
 empty. Likewise `*ab*` on `a%optional.pad%b` crosses a rule pinned to empty; `*a*b*` does not.
+
+Rule pieces qualify if every alternative guarantees the piece with its actual pinning. Within a run
+this pins both ends of middle pieces, the end of the first and the start of the last, in addition to
+any query anchors. Each part of a straddle must qualify, including any empty rule piece.
+
+**Reserved span invariant:** static text reserves just the occurrence. A proof using a variable
+reserves its entire value. After a run ends in a rule, `next_available()` permits the next run to
+use that same rule, whereas `reserved_end()` advances past it. A proof may start only at or beyond
+the previous placement's reserved end, and can promise space for a continuation only from its own
+reserved end. With `x = a+`, `*a*a*` on `%x%` is not guaranteed: both runs might need the same `a`.
+Ordinary enumeration still tries sharing the rule and verifies the combined predicate.
 
 Composition uses two substitutions, both **before** building or charging for a composition:
 
@@ -384,8 +405,10 @@ table used to bound engine truncation. Neither requires comparing interpretation
 #### Rendering
 
 [`Composition::to_interpretation`][to-interpretation] turns a composition into the reported result.
-A wildcard separating two runs is emitted exactly where the query had one, so a run crossing a part
-boundary stays contiguous.
+Before compaction, a wildcard separating two runs is emitted where the query had one, so a run
+crossing a part boundary stays contiguous. Only after deciding this padding may a single-piece
+capture guaranteed by its rule become `*`. This preserves its variable slot and leaves any pinning
+of its neighbors intact. Never erase pieces of a combined predicate independently.
 
 The `*` *padding* around a value is decided differently for the two kinds of part, because they mean
 different things -- this is `symbolic_value_of`'s `padding` parameter:
@@ -425,10 +448,9 @@ parts, and `Interpretation::invariants` forbids two static sub-queries in a row)
 rendering: the parts and their attribution are already known, so it needs no automaton or
 simulation.
 
-Rule references after the last *constrained* one are omitted -- the query's trailing wildcard leaves
-them unconstrained, and each would only be a vacuous capture carrying no information. What sits past
-the last constrained part is rendered by the **tail rule** (`crate::search::Tail`), shared with the
-engine:
+For a query ending in `*`, rule references after the last part with an attributed piece are omitted.
+A guaranteed piece still counts as attributed even if its predicate becomes `*`. The remaining parts
+are rendered by the **tail rule** (`crate::search::Tail`), shared with the engine:
 
 - dropped *variables* are omitted;
 - dropped *static text* still appears, because the message contains it: on a trailing static
@@ -440,8 +462,8 @@ engine:
 > empty string. Composition renders exactly that, as one empty capture per trailing variable -- the
 > same thing the engine reports; see [Empty captures](#empty-captures).
 
-A trailing `*` for a dropped tail requires something after the last attributed part. The engine obeys
-the same rule for the parts its automaton was truncated past.
+A trailing `*` for a dropped tail requires text after the last attributed part. The engine obeys the
+same rule for the parts its automaton was truncated past.
 
 #### Budgets
 
@@ -451,8 +473,11 @@ the same rule for the parts its automaton was truncated past.
 | `ComposeBudget::max_compositions` | 65 536 | `Composed::Unknown` |
 | `MAX_UNPINNED_SPLITS` | 8 | `PlacementTable::compute` -> `None` (+ `info!`) |
 
-Every budget degrades to "no conclusion", never to a wrong answer: reaching one returns
-`None`/`Unknown` and the caller falls through to a more expensive but complete tier. The two
+The optional rule proof has its own limits: 4 096 bytes per literal and 65 536 work units across all
+definitions for a proof, charging transitions, interval fan-out and KMP fallback steps. Exhaustion
+means **not proven**, never impossible: keep the predicate and continue ordinary enumeration.
+
+Exhausting a placement or composition budget returns `None`/`Unknown`, not a rejection. The two
 placement caps also emit a `tracing::info!` naming the run and the cap, so a silent performance
 cliff is visible. Note this is a different treatment from unsupported shapes, which panic: a cap is
 a resource limit an adversarial shape can reach, whereas an unsupported shape is a mistake in the
@@ -611,8 +636,10 @@ The properties the implementation must preserve, and where they are pinned:
     span is available and leaves room for the continuation. Feasibility alone is not a guarantee.
 - **Truncation transparency.** A truncated automaton must give the same interpretations as the full
     one.
-- **Invariant.** Every literal character of the query appears in the result, in order, however it
-    was split between static text and rules; a wildcard appears exactly where the query had one.
+- **Changed: literal preservation is internal.** The ordered pieces of a composition reproduce
+    each literal run, including splits across boundaries. A public interpretation need not do so:
+    a predicate true for every legal value of its leaf can be replaced by `*`. The result is a
+    row filter, not a reconstruction of the search string.
 - **Normal form.** No value carries adjacent wildcards, and no two static sub-queries are adjacent.
     Both are asserted by `Interpretation::invariants`. The first is canonical form only: `**` says
     what `*` does, and [`LeafQuery::covers`] is exact containment, so dedup is correct either way.
@@ -644,8 +671,8 @@ The properties the implementation must preserve, and where they are pinned:
 - `tests/search_shape_support.rs`: Which shapes are supported, pure-static handling, and the panic
     contract for unsupported shapes.
 - `tests/shape_narrowing.rs`: Truncation is transparent, and actually reduces state count.
-- `tests/decompose_invariant.rs`: The invariant holds over the real HDFS corpus (thousands of
-    shapes).
+- `tests/decompose_invariant.rs`: Check internal run attribution and rendered variable positions
+    over the HDFS corpus.
 - `src/search/test.rs`: `covers` soundness against true glob containment
     (`covers_never_claims_an_unsound_containment`) and its partial-order properties in normal form
     (`covers_is_a_partial_order_in_normal_form`).
@@ -663,10 +690,14 @@ wildcard interleavings plus a deterministic pseudo-random sweep, and asserts the
 With `Q` = query length, `R` = number of runs, `P` = shape parts, `L` = shape literal characters:
 
 - Runs: `O(Q)`, once per query.
-- Rule matching: `O(rule size)` per distinct `(rule, query)`; memoized, shape-independent.
+- Rule matching: memoized per distinct `(rule, query)`, independent of the shape. A guarantee
+    proof for a piece of length `m` visits at most `O(rule states x (m + 1))` pairs. Work also
+    depends on interval fan-out and failure links; see [Budgets](#budgets).
 - 1 (`can_match`): `O(variables + Q)` fast, `O(P x Q)` worst; bits only.
-- 2 (`compose`): `O(total placements)` time and `O(R)` space for feasibility, then budgeted
-    enumeration.
+- 2 (`compose`): `O(total placements)` time and `O(R)` space for feasibility. A second pass checks
+    the pieces and stores one index per guaranteed placement and up to `R` suffix choices. Each
+    enumeration step scans at most the current row and its guaranteed indices, subject to the
+    composition budget.
 - 3 (engine): `O(shape NFA x query NFA)`; shape NFA truncated to the last reachable part when
     unanchored.
 

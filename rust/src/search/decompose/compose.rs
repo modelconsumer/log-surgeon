@@ -47,6 +47,7 @@ use crate::parsing_spec::ParsingSpec;
 use crate::search::Interpretation;
 use crate::search::LeafQuery;
 use crate::search::SymbolicChar;
+use crate::search::decompose::Pinned;
 use crate::search::decompose::Placement;
 use crate::search::decompose::PlacementTable;
 use crate::search::decompose::Position;
@@ -81,9 +82,9 @@ impl Composition {
     /// wildcard merely passes over becomes `'*'`. Consecutive static parts are merged into one
     /// sub-query, since [`Interpretation::invariants`] forbids two static sub-queries in a row.
     ///
-    /// Rule references after the last constrained one are **omitted**: the query's trailing
-    /// wildcard leaves them unconstrained, and reporting each as a vacuous capture would add no
-    /// information. What is left of the shape after the last constrained part is not dropped
+    /// For an unanchored end, references past the last attributed part are omitted: the trailing
+    /// wildcard leaves them unconstrained. A part with a guaranteed piece is still attributed even
+    /// if its predicate becomes `*`. What is left after the last attributed part is not dropped
     /// outright but rendered by the tail rule shared with the engine (`crate::search::Tail`):
     /// dropped variables are omitted, while dropped static text has to show up as a trailing `'*'`
     /// (on the last static sub-query, or as one of its own), because the message still contains
@@ -91,10 +92,9 @@ impl Composition {
     ///
     /// # Invariant
     ///
-    /// Every literal character of the query appears in the result, in order, however it was split
-    /// between static text and rules. A wildcard appears exactly where the query had one, i.e.
-    /// between characters of different runs; characters of the *same* run stay adjacent, with no
-    /// wildcard introduced between them even when they straddle a part boundary.
+    /// The composition retains literal attribution; the interpretation preserves the set of legal
+    /// rows, not every literal. A single-piece capture satisfied by every legal value becomes `*`
+    /// only after deciding its neighbors' padding. Interior `*` slots still identify later columns.
     ///
     /// Runs and end-anchoring are read from `query` rather than passed separately, since the runs
     /// alone cannot tell the empty query (anchored at both ends, with no runs at all) from `*`
@@ -132,9 +132,22 @@ impl Composition {
                 // `Variable::alternatives`.
                 ShapePart::Variable(variable) => {
                     if let Some(capture) = variable.alternatives.first() {
+                        // A guarantee for one run says nothing about its order relative to other
+                        // runs in this capture. Only simplify a complete single-piece predicate.
+                        let mut value = part.value;
+                        if let [piece] = part.pieces {
+                            let pinned = Pinned {
+                                start: !value.first().is_some_and(SymbolicChar::is_wildcard),
+                                end: !value.last().is_some_and(SymbolicChar::is_wildcard),
+                            };
+                            if fits.guarantees_piece(spec, &variable.name, &piece.text, pinned) {
+                                value.clear();
+                                value.push(SymbolicChar::GlobStar);
+                            }
+                        }
                         leaf_queries.push(LeafQuery::new_rule(
                             capture.fully_qualified_name.clone(),
-                            tighten_capture(spec, fits, &variable.name, part.value),
+                            tighten_capture(spec, fits, &variable.name, value),
                         ));
                     }
                 },
@@ -181,7 +194,7 @@ impl Composition {
                 .into_iter()
                 .filter_map(|rendered| {
                     match &model.parts[rendered.part] {
-                        ShapePart::Variable(variable) if rendered.piece_count > 1 => {
+                        ShapePart::Variable(variable) if rendered.pieces.len() > 1 => {
                             // `Display` escapes the characters a query treats specially, so the
                             // value round-trips through `SearchString::parse` as the literal text
                             // it stands for.
@@ -216,7 +229,7 @@ impl Composition {
     ///
     /// Factored out so that rendering and multi-piece verification agree by construction: the value
     /// checked against a rule is the very one that will be reported.
-    fn rendered_parts(&self, model: &ShapeModel, query: &Query<'_>) -> Vec<RenderedPart> {
+    fn rendered_parts(&self, model: &ShapeModel, query: &Query<'_>) -> Vec<RenderedPart<'_>> {
         let window: Option<usize> = if query.anchored_end {
             model.last_part()
         } else {
@@ -296,12 +309,11 @@ impl Composition {
                 && !model.parts[last.part].is_variable()
             {
                 last.value = condense_wildcards(last.value.iter().chain(value.iter()).cloned());
-                last.piece_count += pieces.len();
             } else {
                 merged.push(RenderedPart {
                     part,
                     value,
-                    piece_count: pieces.len(),
+                    pieces,
                 });
             }
             if let Some(last) = pieces.last() {
@@ -439,7 +451,7 @@ pub fn compose(
         return Composed::Impossible;
     }
 
-    let guarantees = Guarantees::compute(model, table, query);
+    let guarantees = Guarantees::compute(spec, model, table, query, fits);
     let mut compositions: Vec<Composition> = Vec::new();
     if !enumerate(
         model,
@@ -486,13 +498,13 @@ enum Padding {
 }
 
 /// One shape part's contribution to a rendered interpretation.
-struct RenderedPart {
+struct RenderedPart<'a> {
     /// Index into [`ShapeModel::parts`].
     part: usize,
-    /// The value this part's sub-query will carry.
+    /// The padded value before rule-specific simplification.
     value: Vec<SymbolicChar>,
-    /// How many pieces were merged into it; more than one needs a feasibility check.
-    piece_count: usize,
+    /// Original pieces for a variable. Not used for static text, which may have been merged.
+    pieces: &'a [PieceRef],
 }
 
 /// Drops the padding wildcards of a rule capture's `value` that the rule cannot use.
@@ -651,16 +663,20 @@ struct Guarantees {
 }
 
 impl Guarantees {
-    fn compute(model: &ShapeModel, table: &PlacementTable, query: &Query<'_>) -> Self {
+    fn compute(
+        spec: &ParsingSpec,
+        model: &ShapeModel,
+        table: &PlacementTable,
+        query: &Query<'_>,
+        fits: &RunFitCache,
+    ) -> Self {
         let mut choices = Vec::with_capacity(query.runs.len());
         let mut suffix = Vec::new();
         let mut limit = Some((model.parts.len(), 0));
         for (run, row) in std::iter::zip(&query.runs, &table.placements).rev() {
-            let guaranteed = Vec::from_iter(
-                row.iter()
-                    .enumerate()
-                    .filter_map(|(i, placement)| placement.is_guaranteed(model, run).then_some(i)),
-            );
+            let guaranteed = Vec::from_iter(row.iter().enumerate().filter_map(|(i, placement)| {
+                placement.is_guaranteed(spec, model, run, fits).then_some(i)
+            }));
             // As with ordinary reachability, the latest start leaves the most room for the
             // preceding runs. Use reserved ends here: successive proofs must be independent.
             if let Some(end) = limit {

@@ -299,7 +299,7 @@ fn runs_accounted_for(interpretation: &crate::search::Interpretation) -> Vec<Str
 }
 
 #[test]
-fn every_literal_character_survives_rendering() {
+fn without_rule_guarantees_rendering_keeps_the_literal_runs() {
     let spec: ParsingSpec = test_spec();
     // Shapes that exercise static text, single and repeated rules, and adjacent rules.
     const SHAPES: &[&str] = &[
@@ -457,6 +457,40 @@ fn prune_before_charging_the_composition_budget() {
             }
         }
     }
+}
+
+#[test]
+fn rule_guarantees_complete_suffixes_and_preserve_slots() {
+    let spec = spec_with_rules(&[("word", "[a-z]+"), ("block", "blk_[0-9]+")]);
+    // No need to place `blk` in either word, even inside the one holding `info`.
+    let answers = interpretations_of(&spec, "%word% %word% %block%", "*info*blk*");
+    assert_eq!(answers.len(), 2, "{answers:?}");
+    assert!(
+        answers
+            .iter()
+            .all(|s| s.contains("<word=*info*>") && !s.contains("blk"))
+    );
+    assert_eq!(
+        vec!["<block=*> '*' <word=*info*>"],
+        interpretations_of(&spec, "%block% %word%", "*blk*info*")
+    );
+    // A straddle must check the rule piece as a prefix, not a substring.
+    let spec = spec_with_rules(&[("x", "ab|ba")]);
+    assert_eq!(
+        vec!["'X' <x=a*>"],
+        interpretations_of(&spec, "X%x%", "*Xa*")
+    );
+}
+
+#[test]
+fn a_guaranteed_occurrence_cannot_be_reused() {
+    let spec = spec_with_rules(&[("x", "a+"), ("y", "ab|ba")]);
+    assert_eq!(vec!["<x=*a*a*>"], interpretations_of(&spec, "%x%", "*a*a*"));
+    assert_eq!(vec!["<y=a*b>"], interpretations_of(&spec, "%y%", "*a*b*"));
+    // With two references there are two independent guarantees.
+    let answers = interpretations_of(&spec, "%x%%x%", "*a*a*");
+    assert_eq!(answers.len(), 1);
+    assert!(!answers[0].contains('a'));
 }
 
 #[test]
@@ -669,7 +703,7 @@ fn capture_padding_is_tightened_to_the_rule() {
         ("level", "INFO|WARN|ERROR"),
         ("digits", "[0-9]+"),
         ("hex", "0x[0-9a-f]+"),
-        ("alt", "a|ba"),
+        ("alt", "a|ba|b"),
     ]);
 
     // No level has text around `INFO`, so neither `*` survives.
