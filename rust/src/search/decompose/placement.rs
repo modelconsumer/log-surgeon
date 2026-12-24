@@ -218,8 +218,8 @@ impl PlacementTable {
     ///
     /// Returns `None` if the table would be **incomplete** because a resource cap was exceeded --
     /// either too many placements for one run, or too long a run between back-to-back rules. The
-    /// caller must then not draw a conclusion and should fall back to the engine. An empty
-    /// placement list for a run is a real answer: the shape cannot match.
+    /// caller then needs an independent proof or the engine. An empty placement list for a run is
+    /// a real answer: the shape cannot match.
     #[must_use]
     pub fn compute(
         spec: &ParsingSpec,
@@ -356,7 +356,7 @@ impl PlacementTable {
 
                 if for_run.len() > MAX_PLACEMENTS_PER_RUN {
                     info!(
-                        "falling back to the engine: run {run_index} ({:?}) has more than \
+                        "placement cap exceeded: run {run_index} ({:?}) has more than \
 						 {MAX_PLACEMENTS_PER_RUN} placements, so the table is incomplete",
                         run.text
                     );
@@ -502,6 +502,71 @@ impl PlacementTable {
     }
 }
 
+/// A last chance to prove that *every* row matches after a placement cap. No partial table is
+/// consulted. Try only runs contained in one part: take the earliest available occurrence in fixed
+/// text, or reserve a whole variable if its language guarantees the run. Neither a missed straddle
+/// nor failure to fit several runs inside one variable is grounds for rejection.
+pub(crate) fn guaranteed_match(
+    spec: &ParsingSpec,
+    model: &ShapeModel,
+    query: &Query<'_>,
+    fits: &RunFitCache,
+) -> bool {
+    if query.runs.is_empty() {
+        return !query.anchored_end;
+    }
+    let mut part = 0;
+    let mut byte = 0;
+    for run in &query.runs {
+        let pinned = Pinned {
+            start: run.anchored_start,
+            end: run.anchored_end,
+        };
+        if pinned.end {
+            // An end anchor must touch the actual last part, not a nullable predecessor.
+            let Some(last) = model.last_part() else {
+                return false;
+            };
+            if part < last {
+                part = last;
+                byte = 0;
+            }
+        }
+        loop {
+            if pinned.start && (part != 0 || byte != 0) {
+                return false;
+            }
+            match model.parts.get(part) {
+                None => return false,
+                Some(ShapePart::Static(text)) => {
+                    let remaining = &text[byte..];
+                    let found = if pinned.end {
+                        remaining.strip_suffix(&run.text).map(str::len)
+                    } else {
+                        remaining.find(&run.text)
+                    };
+                    if let Some(offset) = found {
+                        if pinned.start && offset != 0 {
+                            return false;
+                        }
+                        byte += offset + run.text.len();
+                        break;
+                    }
+                },
+                Some(ShapePart::Variable(variable)) => {
+                    if fits.guarantees_piece(spec, &variable.name, &run.text, pinned) {
+                        part += 1;
+                        break;
+                    }
+                },
+            }
+            part += 1;
+            byte = 0;
+        }
+    }
+    true
+}
+
 /// Whether every character of `characters` is within `variable`'s conservative charset.
 fn characters_fit(variable: &crate::search::decompose::Variable, characters: &[char]) -> bool {
     characters
@@ -599,7 +664,7 @@ pub fn can_compose(table: &PlacementTable, num_parts: usize) -> bool {
 ///
 /// A shape with many rule instances can offer very many placements for one run. Exceeding this
 /// means the table is incomplete, so no conclusion may be drawn; [`PlacementTable::compute`]
-/// returns `None` and the caller falls back to the engine. A cap is necessary because placement
+/// returns `None` and the caller needs an independent proof or the engine. A cap is needed because
 /// enumeration is not polynomial in general: a chain of back-to-back rules can split a run in
 /// exponentially many ways.
 const MAX_PLACEMENTS_PER_RUN: usize = 2_048;
@@ -665,7 +730,7 @@ impl Straddle<'_> {
             Some(ShapePart::Variable(_)) => {
                 if (available - 1) > MAX_UNPINNED_SPLITS {
                     info!(
-                        "falling back to the engine: a run spans back-to-back rules with {} characters \
+                        "placement cap exceeded: a run spans back-to-back rules with {} characters \
 						 left, more than the {MAX_UNPINNED_SPLITS} splits that can be tried",
                         available
                     );

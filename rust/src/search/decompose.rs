@@ -21,8 +21,9 @@
 //! answers are cached because a corpus mentions few distinct rules relative to the number of
 //! references to them.
 //!
-//! Every budget in here degrades to "no conclusion" rather than to a wrong answer; the caller then
-//! falls back to the engine. See `docs/search-by-log-shapes.md` for the full design.
+//! Budgets limit what we can prove, never which rows match. A failed guarantee keeps the ordinary
+//! placement. An incomplete table needs an independent proof or engine fallback. An exhausted
+//! composition budget also falls back. See `docs/search-by-log-shapes.md` for the full design.
 
 pub mod cache;
 pub mod compose;

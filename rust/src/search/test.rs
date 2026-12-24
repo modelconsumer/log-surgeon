@@ -17,6 +17,36 @@ fn truncated_automaton_of_empty_shape_is_epsilon() {
 }
 
 #[test]
+fn placement_caps_do_not_hide_whole_table_matches() {
+    let mut builder = ParsingSpecBuilder::new();
+    builder.add_rule("x", "[ab]+").unwrap();
+    builder.add_rule("fixed", "ab+").unwrap();
+    let spec = builder.build();
+    // Hit both the placement count cap and the unpinned split cap. A failed proof on either
+    // large shape could send the engine into its path timeout.
+    for (shape, text) in [
+        (format!("{}abab", "%x% ".repeat(2050)), "*a*b*ab"),
+        (format!("{}%fixed%", "%x% ".repeat(2050)), "*ab*"),
+        (String::from("%x%%x%%x% abababababab"), "*abababababab*"),
+    ] {
+        let parsed = SearchString::parse(text).unwrap();
+        let query = Query::new(&parsed);
+        let fits = RunFitCache::new();
+        let model = spec.shape_models().get(&spec, &shape);
+        assert!(PlacementTable::compute(&spec, &model, &query, &fits).is_none());
+        assert!(decompose::placement::guaranteed_match(
+            &spec, &model, &query, &fits
+        ));
+        let result = parsed.search_by_log_shapes(&spec, &[&shape]);
+        assert_eq!(1, result[0].len());
+        let leaves = &result[0][0].leaf_queries;
+        assert_eq!(1, leaves.len());
+        assert!(leaves[0].is_static_text());
+        assert_eq!("*", leaves[0].string_value);
+    }
+}
+
+#[test]
 fn search_email() {
     let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
     builder

@@ -188,6 +188,7 @@ live in [`search::decompose`][decompose], Tier 3 lives in [`nfa::search_decompos
         Tier 2   | PlacementTable + compose        |
                  |  Impossible ------------------> |  answer: no match
                  |  Compositions ----------------> |  answer: interpretations
+                 |  Capped table: try direct proof |  success: all rows
                  |  Unknown -----------+           |
                  +---------------------+-----------+
                                        |
@@ -353,9 +354,9 @@ Anchoring constrains each in both directions:
 - The end is the mirror image: `end: true` and `can_end_at`.
 - Anchored at **both** ends, a rule must match the run *exactly*, with nothing around it.
 
-A cap, `MAX_PLACEMENTS_PER_RUN = 2048`, bounds the table. Exceeding it returns `None` and the caller
-falls back to the engine rather than answer wrongly -- placement enumeration is not polynomial in
-general (a chain of back-to-back rules can split a run exponentially many ways).
+A cap, `MAX_PLACEMENTS_PER_RUN = 2048`, bounds the table. Exceeding it returns `None`; see
+[Budgets](#budgets). Placement enumeration is not polynomial in general (a chain of back-to-back
+rules can split a run exponentially many ways).
 
 #### Composition
 
@@ -494,8 +495,13 @@ cheaper than walking paths through an intersection. For example, before dominanc
 has *another rule* immediately after it in the shape, so nothing in the static text pins where the
 split falls. When the run is longer than the cap, **not every split can be tried** -- and a dropped
 candidate would be a false rejection, so `candidate_middle_lengths` returns `None` and poisons the
-whole table. This propagation is what makes the cap safe: the incomplete table is treated exactly
-like an unreasonable rule, and the caller falls back to the engine.
+whole table. An incomplete table cannot justify rejection, dominance pruning or engine truncation.
+
+**New: independent proof on a placement cap.** Before building the full shape automaton, scan the
+model directly for guaranteed, ordered, disjoint runs. Use the first available static occurrence or
+reserve one whole guaranteed variable per run, respecting both anchors. On success every legal row
+matches, so return one `'*'` interpretation. On failure fall back to the engine: this scan need not
+find straddles or runs sharing a variable. It does not run when a complete table is available.
 
 > This was previously a real bug: the cap silently truncated the candidate list, so a shape whose
 > correct split exceeded 8 characters (e.g. `%r1%%r2%%r3%` with `r2 = [a-z]{9}`, query

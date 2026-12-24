@@ -155,8 +155,8 @@ impl SearchString {
     /// 2. [`crate::search::decompose::compose`], which decomposes the query against the shape
     ///     directly, reusing per-rule simulations across shapes. This answers the real question --
     ///     which rule instance holds what text -- without building any automata for the shape.
-    /// 3. The engine, when composition declines to conclude (an unreasonable rule, or an exhausted
-    ///     budget). This is the slow path that the other two exist to avoid.
+    /// 3. The engine, if a budget was exhausted and no independent whole-table match was proved.
+    ///     This is the slow path that the other two exist to avoid.
     ///
     /// Composition is exact because it simulates the rules themselves, whereas the prefilter's
     /// `can_match` sees only their coarse charsets (and variables there may match the empty string,
@@ -176,9 +176,15 @@ impl SearchString {
             return Vec::new();
         }
 
-        // `None` means a resource cap was exceeded, so the table is incomplete and nothing may be
-        // concluded from it; fall back to the engine.
-        let maybe_table: Option<PlacementTable> = PlacementTable::compute(spec, model, query, fits);
+        // A capped table cannot even bound truncation. Before falling back to the engine, try
+        // proving a whole-table match independently. A miss here says nothing about feasibility.
+        let maybe_table = PlacementTable::compute(spec, model, query, fits);
+        if maybe_table.is_none() && decompose::placement::guaranteed_match(spec, model, query, fits)
+        {
+            return vec![Interpretation {
+                leaf_queries: vec![LeafQuery::new_static_text(vec![SymbolicChar::GlobStar])],
+            }];
+        }
 
         if let Some(table) = maybe_table.as_ref()
             && let Some(interpretations) =

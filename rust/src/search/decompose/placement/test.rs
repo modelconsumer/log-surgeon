@@ -97,6 +97,33 @@ fn reachable_positions_form_a_prefix() {
 }
 
 #[test]
+fn independent_guarantee_scan_obeys_anchors_and_reservations() {
+    let spec = spec_with_rules(&[("x", "a+"), ("optional", "z(?<v>a*)")]);
+    let fits = RunFitCache::new();
+    for (shape, query, expected) in [
+        ("aaa", "*aa*aa*", false),
+        ("aaa", "aa", false),
+        ("aaa", "*a*aa", true),
+        ("%x%", "*a*a*", false),
+        ("%x%%x%", "a*a", true),
+        ("%x%a", "a", false),
+        ("a%optional.v%", "*a", false),
+        ("%optional.v%a", "a*", false),
+        ("a%optional.v%b", "a*b", true),
+        ("a%optional.v%b", "ab", false),
+        ("\u{e9}x%optional.v%y", "\u{e9}*x*y", true),
+    ] {
+        let parsed = SearchString::parse(query).unwrap();
+        let model = ShapeModel::new(&spec, shape);
+        assert_eq!(
+            expected,
+            guaranteed_match(&spec, &model, &Query::new(&parsed), &fits),
+            "{shape:?} {query:?}"
+        );
+    }
+}
+
+#[test]
 fn splits_a_query_into_runs() {
     let (_, runs) = decomposed("*abc*def*");
     assert_eq!(2, runs.len());
