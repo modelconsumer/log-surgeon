@@ -63,7 +63,7 @@ mod parsing_spec_builder {
     ) -> bool {
         let name: &str = name.as_utf8().unwrap();
         let pattern: &str = pattern.as_utf8().unwrap();
-        if let Err(err) = builder.add_rule_with_priority(priority, name, pattern) {
+        if let Err(err) = builder.add_rule_with_priority(name, pattern, priority) {
             eprintln!("Invalid pattern '{}': {:?}.", pattern.escape_default(), err);
             return false;
         }

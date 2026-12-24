@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use nom::Err as NomErr;
 use nom::IResult;
 use nom::Parser;
@@ -9,7 +7,7 @@ use nom::error::ParseError;
 use crate::dfa::FlattenedDfa;
 use crate::parsing_spec::ParsingSpec;
 use crate::parsing_spec::ParsingSpecBuilder;
-use crate::regex::AnchoredRegex;
+use crate::parsing_spec::ParsingSpecError;
 use crate::regex::Regex;
 use crate::regex::RegexError;
 use crate::utils::Escaped;
@@ -33,8 +31,11 @@ pub enum ParsingSpecFileErrorKind {
     InvalidName(String),
     InvalidEscape(InvalidEscape),
     InvalidPattern(RegexError),
-    DuplicatePlaceholder(String),
-    UndefinedPlaceholder(String),
+    DuplicatePlaceholder {
+        name: String,
+        old: Regex,
+        new: Regex,
+    },
 }
 
 /// Currently, this is (almost) trivial, but this enum makes the intent more clear and allows for
@@ -168,9 +169,22 @@ impl ParsingSpecBuilder {
 
                     builder
                         .add_placeholder(name.to_owned(), regex)
-                        .map_err(|_| ParsingSpecFileError {
-                            line_offset,
-                            kind: ParsingSpecFileErrorKind::DuplicatePlaceholder(name.to_owned()),
+                        .map_err(|err| match err {
+                            ParsingSpecError::Regex(err) => ParsingSpecFileError {
+                                line_offset,
+                                kind: ParsingSpecFileErrorKind::InvalidPattern(err),
+                            },
+                            ParsingSpecError::Placeholder { old, new } => ParsingSpecFileError {
+                                line_offset,
+                                kind: ParsingSpecFileErrorKind::DuplicatePlaceholder {
+                                    name: name.to_owned(),
+                                    old,
+                                    new,
+                                },
+                            },
+                            ParsingSpecError::Encoding { .. } => {
+                                unreachable!("add_placeholder cannot return an encoding error");
+                            },
                         })?;
                 },
                 SpecFileLine::Rule(priority, name, pattern) => {
@@ -181,17 +195,12 @@ impl ParsingSpecBuilder {
                         });
                     }
 
-                    let regex: AnchoredRegex = AnchoredRegex::from_pattern_with_placeholders(
-                        pattern,
-                        Arc::from(name),
-                        &mut builder,
-                    )
-                    .map_err(|e| ParsingSpecFileError {
-                        line_offset,
-                        kind: ParsingSpecFileErrorKind::InvalidPattern(e),
-                    })?;
-
-                    let _ = builder.add_rule_parsed(priority, name, regex);
+                    builder
+                        .add_rule_with_priority(name, pattern, priority)
+                        .map_err(|e| ParsingSpecFileError {
+                            line_offset,
+                            kind: ParsingSpecFileErrorKind::InvalidPattern(e),
+                        })?;
                 },
             }
         }
@@ -356,13 +365,13 @@ mod test {
 
         builder.add_rule("foo", r"hello world|goodbye").unwrap();
         builder
-            .add_rule_with_priority(10, "bar", r"[^a-b-]*z")
+            .add_rule_with_priority("bar", r"[^a-b-]*z", 10)
             .unwrap();
         builder
-            .add_rule_with_priority(-10, "baz", r"(?<quux>\.{6,7}){9}")
+            .add_rule_with_priority("baz", r"(?<quux>\.{6,7}){9}", -10)
             .unwrap();
         builder
-            .add_rule_with_priority(-10, "foobar", r"^\^\$$")
+            .add_rule_with_priority("foobar", r"^\^\$$", -10)
             .unwrap();
 
         let spec1: ParsingSpec = builder.build();
@@ -450,6 +459,30 @@ mod test {
             .build();
 
         assert_eq!(spec1, spec2);
+    }
+
+    #[test]
+    fn duplicate_placeholder_is_reported() {
+        let err: ParsingSpecFileError =
+            ParsingSpecBuilder::from_parsing_spec_definition("!p: \"a\"\n!p: \"b\"\n").unwrap_err();
+        match err.kind {
+            ParsingSpecFileErrorKind::DuplicatePlaceholder { name, old, new } => {
+                assert_eq!(name, "p");
+                assert_eq!(old.to_pattern(), "a");
+                assert_eq!(new.to_pattern(), "b");
+            },
+            _ => panic!("expected duplicate placeholder error"),
+        }
+    }
+
+    #[test]
+    fn undefined_placeholder_is_invalid_pattern() {
+        let err: ParsingSpecFileError =
+            ParsingSpecBuilder::from_parsing_spec_definition("r: \"(?<missing>)\"\n").unwrap_err();
+        assert!(matches!(
+            err.kind,
+            ParsingSpecFileErrorKind::InvalidPattern(_)
+        ));
     }
 
     #[test]

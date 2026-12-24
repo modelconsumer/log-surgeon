@@ -51,14 +51,18 @@ impl PyParser {
 
     #[staticmethod]
     #[pyo3(signature = (definition, *, debug = false))]
-    fn from_parsing_spec_definition(definition: &str, debug: bool) -> PyResult<Self> {
+    fn from_parsing_spec_definition(
+        definition: &str,
+        debug: bool,
+        py: Python<'_>,
+    ) -> PyResult<Self> {
         match ParsingSpecBuilder::from_parsing_spec_definition(definition) {
-            Ok(builder) => {
-                let spec: ParsingSpec = builder.build();
+            Ok(spec_builder) => {
+                let parser: Parser = Arc::new(spec_builder.clone().build()).create_parser();
                 Ok(Self {
-                    input: Python::attach(|py| py.None()),
-                    spec_builder: ParsingSpecBuilder::new(),
-                    maybe_parser: Some(Arc::new(spec).create_parser()),
+                    input: py.None(),
+                    spec_builder,
+                    maybe_parser: Some(parser),
                     buffer: String::new(),
                     pos: 0,
                     debug,
@@ -87,7 +91,7 @@ impl PyParser {
             return Err(PyValueError::new_err(format!("invalid name: '{name:?}'")));
         }
         self.spec_builder
-            .add_rule_with_priority(priority, name, pattern)
+            .add_rule_with_priority(name, pattern, priority)
             .map_err(|err| PyValueError::new_err(format!("invalid pattern: {err:?}")))?;
         Ok(())
     }

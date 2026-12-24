@@ -1,3 +1,98 @@
+//! Log Surgeon parses unstructured logs into structured [`LogEvent`](crate::log_event::LogEvent)s
+//! using a [`ParsingSpec`](crate::parsing_spec::ParsingSpec), and searches parsed logs by rule name
+//! or log shape.
+//!
+//! The main APIs are:
+//!
+//! - Spec: [`ParsingSpecBuilder`](crate::parsing_spec::ParsingSpecBuilder) constructs a
+//!     [`ParsingSpec`](crate::parsing_spec::ParsingSpec) from rules, placeholders, encodings, and
+//!     delimiters, or loads it from a parsing specification file.
+//! - Parser: [`Parser`](crate::parser::Parser) processes input into
+//!     [`LogEvent`](crate::log_event::LogEvent)s, which expose the event message and its matches.
+//! - Search: [`SearchString`](crate::search::SearchString) queries a spec by rule/capture name with
+//!     [`search_by_name`](crate::search::SearchString::search_by_name), or by log shape with
+//!     [`search_by_log_shapes`](crate::search::SearchString::search_by_log_shapes), producing
+//!     [`Interpretation`](crate::search::Interpretation)s.
+//!
+//! # Example usage
+//!
+//! ```rust
+//! use std::sync::Arc;
+//!
+//! use log_surgeon::parsing_spec::EncodingIdx;
+//! use log_surgeon::parsing_spec::ParsingSpecBuilder;
+//! use log_surgeon::search::Interpretation;
+//! use log_surgeon::search::SearchString;
+//!
+//! // Build a spec programmatically with rules, a placeholder, and an encoding.
+//! let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
+//! builder
+//!     .set_delimiters(" \n")
+//!     .add_placeholder("hex_digit", r"[0-9a-fA-F]")
+//!     .unwrap()
+//!     .add_encoding("int", r"[0-9]+")
+//!     .unwrap()
+//!     .add_rule("request_id", r"^req-(?<hex_digit>){6}$")
+//!     .unwrap()
+//!     .add_rule("event_id", r"^evt-(?<number>[0-9]+)$")
+//!     .unwrap()
+//!     .add_rule("level", r"^(INFO|WARN|ERROR)$")
+//!     .unwrap()
+//!     .add_rule("word", r"^[a-z]+$")
+//!     .unwrap();
+//! let spec = builder.build();
+//!
+//! // Store the spec as a text definition, and load it back. In an application, the definition can
+//! // be written/read with `std::fs::write`/`std::fs::read_to_string`.
+//! let definition: String = spec.to_parsing_spec_definition();
+//! let mut loaded_builder: ParsingSpecBuilder =
+//!     ParsingSpecBuilder::from_parsing_spec_definition(&definition).unwrap();
+//! // Encodings are not part of the definition file format, so add them again after loading.
+//! loaded_builder.add_encoding("int", r"[0-9]+").unwrap();
+//! let spec = Arc::new(loaded_builder.build());
+//!
+//! // Create a parser and process input into log events.
+//! let mut parser = spec.create_parser();
+//! let input = "req-00ffab INFO hello\nevt-42 WARN world\n";
+//! let mut pos: usize = 0;
+//! while let Some(event) = parser.next_event(input, &mut pos) {
+//!     println!("event: {}", event.message.as_str());
+//!     for mat in event.all_matches.iter() {
+//!         let rule = &event.spec[mat.rule_idx][mat.sub_rule_id];
+//!         let lexeme = &event.message[mat.range.start..mat.range.end];
+//!         let encoding = mat
+//!             .encoding_idx
+//!             .map(|idx| spec[EncodingIdx::from(idx)].name.as_str());
+//!         println!(
+//!             "  {} = {:?} (encoding = {:?})",
+//!             rule.fully_qualified_name,
+//!             lexeme,
+//!             encoding,
+//!         );
+//!     }
+//! }
+//!
+//! // Search by rule/capture name and by log shape using the same spec.
+//! let query: SearchString = SearchString::parse("*INFO*").unwrap();
+//! let by_name: Vec<Interpretation> = query.search_by_name(&spec, "level");
+//! let by_shapes: Vec<Vec<Interpretation>> = query.search_by_log_shapes(
+//!     &spec,
+//!     &[
+//!         "%request_id% %level% %word%",
+//!         "%event_id.number% %level% %word%",
+//!     ],
+//! );
+//! assert!(!by_name.is_empty());
+//! assert!(by_shapes.iter().all(|interpretations| !interpretations.is_empty()));
+//!
+//! // `search_by_name` also accepts non-leaf rule names such as `event_id`; log shapes must
+//! // reference leaf rules (for example, `%event_id.number%` rather than `%event_id%`).
+//! let number_query: SearchString = SearchString::parse("*42*").unwrap();
+//! let by_capture_name: Vec<Interpretation> =
+//!     number_query.search_by_name(&spec, "event_id.number");
+//! assert!(!by_capture_name.is_empty());
+//! ```
+
 #[macro_use(trace, debug)]
 extern crate tracing;
 

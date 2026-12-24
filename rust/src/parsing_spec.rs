@@ -47,6 +47,19 @@ pub static BLANK: ParsingSpec = ParsingSpec {
     rule_nfas: Memo::new(),
 };
 
+#[derive(Debug)]
+pub enum ParsingSpecError {
+    Regex(RegexError),
+    Placeholder { old: Regex, new: Regex },
+    Encoding { old: Arc<Encoding>, new: Regex },
+}
+
+impl From<RegexError> for ParsingSpecError {
+    fn from(error: RegexError) -> Self {
+        Self::Regex(error)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ParsingSpecBuilder {
     rules_by_priority: BTreeMap<i32, Vec<(Arc<str>, AnchoredRegex)>>,
@@ -109,7 +122,7 @@ impl ParsingSpecBuilder {
     where
         LikeString: Into<Arc<str>>,
     {
-        self.add_rule_with_priority(0, name, pattern)
+        self.add_rule_with_priority(name, pattern, 0)
     }
 
     /// Adds a rule with the given priority; larger integer value has higher priority. Within a
@@ -124,9 +137,9 @@ impl ParsingSpecBuilder {
     /// * `LikeString` - String-like rule name type convertible into `Arc<str>`.
     pub fn add_rule_with_priority<LikeString>(
         &mut self,
-        priority: i32,
         name: LikeString,
         pattern: &str,
+        priority: i32,
     ) -> Result<&mut Self, RegexError>
     where
         LikeString: Into<Arc<str>>,
@@ -137,26 +150,6 @@ impl ParsingSpecBuilder {
 
         let regex: AnchoredRegex =
             AnchoredRegex::from_pattern_with_placeholders(pattern, name.clone(), self)?;
-        Ok(self.add_rule_parsed(priority, name, regex))
-    }
-
-    /// Adds an already-parsed rule; see [`ParsingSpecBuilder::add_rule_with_priority`].
-    ///
-    /// # Type Parameters
-    ///
-    /// * `LikeString` - String-like rule name type convertible into `Arc<str>`.
-    pub fn add_rule_parsed<LikeString>(
-        &mut self,
-        priority: i32,
-        name: LikeString,
-        regex: AnchoredRegex,
-    ) -> &mut Self
-    where
-        LikeString: Into<Arc<str>>,
-    {
-        let name: Arc<str> = name.into();
-        assert!(!name.is_empty());
-        assert_ne!(&*name, "delimiters");
 
         let rules: &mut Vec<(Arc<str>, AnchoredRegex)> = self
             .rules_by_priority
@@ -165,58 +158,94 @@ impl ParsingSpecBuilder {
 
         rules.push((name, regex));
 
-        self
+        Ok(self)
     }
 
+    /// # Panics
+    ///
     /// Panics if `name` is empty or one of the reserved words:
     ///
     /// - `"delimiters"`
     ///
+    /// # Errors
+    ///
+    /// Returns [`ParsingSpecError::Regex`] if `regex` cannot be converted into a [`Regex`], or
+    /// [`ParsingSpecError::Placeholder`] if `name` is already defined. A duplicate does not modify
+    /// the builder.
+    ///
     /// # Type Parameters
     ///
-    /// * `LikeString` - String-like placeholder name type convertible into `String`.
-    pub fn add_placeholder<LikeString>(
+    /// * `LikeString` - String-convertible type.
+    /// * `LikeRegex` - Regex-convertible type, e.g. `&str`, `String`, or `Regex`.
+    ///
+    ///   If `&str` or `String`, it is parsed as a regex pattern without further expansion of
+    ///   contained placeholders; i.e. it cannot contain other placeholders. If placeholder
+    ///   expansion is required, manually parse with [`Regex::from_pattern_with_placeholders`].
+    ///
+    pub fn add_placeholder<LikeString, LikeRegex>(
         &mut self,
         name: LikeString,
-        regex: Regex,
-    ) -> Result<&mut Self, Regex>
+        regex: LikeRegex,
+    ) -> Result<&mut Self, ParsingSpecError>
     where
         LikeString: Into<String>,
+        LikeRegex: TryInto<Regex>,
+        RegexError: From<LikeRegex::Error>,
     {
         let name: String = name.into();
         assert!(!name.is_empty());
         assert_ne!(name, "delimiters");
 
+        let new: Regex = regex.try_into().map_err(RegexError::from)?;
+
         if let Some(&idx) = self.placeholder_indices.get(&name) {
-            let old: Regex = std::mem::replace(&mut self.placeholders[idx], regex);
-            return Err(old);
+            let old: Regex = self.placeholders[idx].clone();
+            return Err(ParsingSpecError::Placeholder { old, new });
         }
 
         let idx: usize = self.placeholders.len();
-        self.placeholders.push(regex);
+        self.placeholders.push(new);
         self.placeholder_indices.insert(name, idx);
 
         Ok(self)
     }
 
+    /// # Errors
+    ///
+    /// Returns [`ParsingSpecError::Regex`] if `regex` cannot be converted into a [`Regex`], or
+    /// [`ParsingSpecError::Encoding`] if `name` is already defined. A duplicate does not modify the
+    /// builder.
+    ///
     /// # Type Parameters
     ///
-    /// * `LikeString` - String-like encoding name type convertible into `String`.
+    /// * `LikeString` - String-convertible type.
+    /// * `LikeRegex` - Regex-convertible type, e.g. `&str`, `String`, or `Regex`.
+    ///
+    ///   If `&str` or `String`, it is parsed as a regex pattern without further expansion of
+    ///   contained placeholders; i.e. it cannot contain other placeholders. If placeholder
+    ///   expansion is required, manually parse with [`Regex::from_pattern_with_placeholders`].
     ///
     /// Panics if `name` is empty.
-    pub fn add_encoding<LikeString>(
+    pub fn add_encoding<LikeString, LikeRegex>(
         &mut self,
         name: LikeString,
-        regex: Regex,
-    ) -> Result<&mut Self, Arc<Encoding>>
+        regex: LikeRegex,
+    ) -> Result<&mut Self, ParsingSpecError>
     where
         LikeString: Into<String>,
+        LikeRegex: TryInto<Regex>,
+        RegexError: From<LikeRegex::Error>,
     {
         let name: String = name.into();
         assert!(!name.is_empty());
 
+        let regex: Regex = regex.try_into().map_err(RegexError::from)?;
+
         if let Some(other) = self.encodings.iter().find(|other| other.name == name) {
-            return Err(other.clone());
+            return Err(ParsingSpecError::Encoding {
+                old: other.clone(),
+                new: regex,
+            });
         }
 
         let idx: NonZero<u16> = u16::try_from(self.encodings.len())

@@ -15,6 +15,59 @@ fn non_ascii_definition_round_trips() {
 }
 
 #[test]
+fn duplicate_placeholder_does_not_mutate() {
+    let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
+    let old: Regex = Regex::from_pattern("a").unwrap();
+    let new: Regex = Regex::from_pattern("b").unwrap();
+    builder.add_placeholder("p", old.clone()).unwrap();
+
+    let err: ParsingSpecError = builder.add_placeholder("p", new.clone()).unwrap_err();
+    match err {
+        ParsingSpecError::Placeholder {
+            old: err_old,
+            new: err_new,
+        } => {
+            assert_eq!(err_old, old);
+            assert_eq!(err_new, new);
+        },
+        ParsingSpecError::Regex(_) => panic!("expected placeholder error"),
+        ParsingSpecError::Encoding { .. } => panic!("expected placeholder error"),
+    }
+
+    let spec: ParsingSpec = builder.build();
+    assert_eq!(spec.placeholders.len(), 1);
+    assert_eq!(spec.placeholders[0], ("p".to_owned(), old));
+}
+
+#[test]
+fn duplicate_encoding_does_not_mutate() {
+    let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
+    builder.add_encoding("e", "a").unwrap();
+
+    let err: ParsingSpecError = builder.add_encoding("e", "b").unwrap_err();
+    match err {
+        ParsingSpecError::Encoding { old, new } => {
+            assert_eq!(old.regex.to_pattern(), "a");
+            assert_eq!(new.to_pattern(), "b");
+        },
+        _ => panic!("expected encoding error"),
+    }
+
+    let spec: ParsingSpec = builder.build();
+    assert_eq!(spec.encodings.len(), 1);
+    assert_eq!(spec.encodings[0].regex.to_pattern(), "a");
+}
+
+#[test]
+fn regex_error_converts_to_parsing_spec_error() {
+    let regex_err: RegexError = Regex::from_pattern("[").unwrap_err();
+    assert!(matches!(
+        ParsingSpecError::from(regex_err),
+        ParsingSpecError::Regex(_)
+    ));
+}
+
+#[test]
 fn number_encoding() {
     let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
     builder
