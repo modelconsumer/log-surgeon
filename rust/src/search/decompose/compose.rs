@@ -458,6 +458,7 @@ pub fn compose(
         table,
         &latest,
         &guarantees,
+        (model.parts.len(), 0),
         &mut Vec::with_capacity(num_runs),
         &mut compositions,
         budget,
@@ -704,6 +705,7 @@ fn enumerate(
     table: &PlacementTable,
     latest: &[Option<Position>],
     guarantees: &Guarantees,
+    start_before: Position,
     choices: &mut Vec<usize>,
     compositions: &mut Vec<Composition>,
     budget: ComposeBudget,
@@ -720,10 +722,10 @@ fn enumerate(
     // This includes the empty suffix at a complete assignment.
     if let Some(offset) = guarantees.suffix.len().checked_sub(remaining) {
         let tail = &guarantees.suffix[offset..];
-        if tail
-            .first()
-            .is_none_or(|&i| table.placements[run][i].start() >= free)
-        {
+        let start = tail.first().map(|&i| table.placements[run][i].start());
+        // A suffix starting after the previous witness would already have completed the parent.
+        debug_assert!(start.is_none_or(|p| p < start_before));
+        if start.is_none_or(|p| p >= free) {
             if compositions.len() >= budget.max_compositions {
                 return false;
             }
@@ -741,21 +743,29 @@ fn enumerate(
     let witness = guarantees.choices[run]
         .iter()
         .copied()
-        .filter(|&i| row[i].start() >= free)
+        .filter(|&i| (free..start_before).contains(&row[i].start()))
         .min_by_key(|&i| row[i].reserved_end());
     let limit = latest[run + 1].expect("reached a feasible suffix");
     for (choice, placement) in row.iter().enumerate() {
         let next = placement.next_available();
-        if placement.start() < position || next > limit {
-            continue;
-        }
-        if witness.is_some_and(|i| i != choice && row[i].reserved_end() <= next) {
+        if !(position..start_before).contains(&placement.start()) || next > limit {
             continue;
         }
 
+        // An alternative finishing earlier is useful only when the very next run actually uses
+        // that extra room. Otherwise the witness can still replace it. The bound lasts one step.
+        let mut next_bound = (model.parts.len(), 0);
+        if let Some(i) = witness
+            && i != choice
+        {
+            next_bound = row[i].reserved_end();
+            if next >= next_bound {
+                continue;
+            }
+        }
         choices.push(choice);
         let ok = enumerate(
-            model, table, latest, guarantees, choices, compositions, budget,
+            model, table, latest, guarantees, next_bound, choices, compositions, budget,
         );
         choices.pop();
         if !ok {

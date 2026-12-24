@@ -400,6 +400,13 @@ Composition uses two substitutions, both **before** building or charging for a c
     available, and the separating `*` can absorb the difference. Earlier finishes still matter:
     `*a*b*` on `%word% a` may need both runs in the variable.
 
+    **New: exclusive start bound.** An earlier alternative is useful only if the immediately
+    following run starts **before** the witness's reserved end. Otherwise the witness could replace
+    the alternative after all. On `%word% a %word%`, if `b` is in the second word, the fixed `a`
+    suffices. Pass this bound for one step only, and choose witnesses within the current bound. A
+    guaranteed suffix cannot start at or beyond an inherited bound: it would have completed the
+    parent prefix together with its witness.
+
 Each substitution uses actual placements, so it cannot invent a match. Neither changes the placement
 table used to bound engine truncation. Neither requires comparing interpretations after rendering.
 
@@ -640,6 +647,7 @@ The properties the implementation must preserve, and where they are pinned:
     not `search_by_name`.
 - **New: independent witnesses.** A guaranteed placement only covers alternatives if its reserved
     span is available and leaves room for the continuation. Feasibility alone is not a guarantee.
+    A competing placement must use the extra room on the next run, not on some later run.
 - **Truncation transparency.** A truncated automaton must give the same interpretations as the full
     one.
 - **Changed: literal preservation is internal.** The ordered pieces of a composition reproduce

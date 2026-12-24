@@ -494,6 +494,21 @@ fn a_guaranteed_occurrence_cannot_be_reused() {
 }
 
 #[test]
+fn an_earlier_alternative_must_use_the_extra_room() {
+    let spec = spec_with_rules(&[("x", "[ab]+"), ("y", "a|ba")]);
+    // If `b` starts in the last variable, use the guaranteed `a` instead of constraining the
+    // first variable. If `b` starts in the witness variable itself, the reservation matters:
+    // `ba` cannot satisfy `*a*b*` on its own, but can supply `b` after an earlier `a`.
+    let (_, fixed) = composed_for(&spec, "%x% a %x%", "*a*b*");
+    assert_eq!(vec!["0:<x=a,b>", "1:'a' 2:<x=b>"], rendered(&fixed));
+    let (_, rule) = composed_for(&spec, "%x% %y% %x%", "*a*b*");
+    assert_eq!(
+        vec!["0:<x=a,b>", "0:<x=a> 2:<y=b>", "2:<y=a> 4:<x=b>"],
+        rendered(&rule)
+    );
+}
+
+#[test]
 fn earlier_conditional_placements_can_enable_the_following_run() {
     let spec = test_spec();
     // Only the first variable can hold `b`. Taking the static `a` would miss `ab a`.
