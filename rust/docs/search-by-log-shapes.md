@@ -343,14 +343,16 @@ general (a chain of back-to-back rules can split a run exponentially many ways).
 #### Composition
 
 [`compose`][compose] chooses one placement per run such that they run left to right and do not
-overlap. The state is `(run index, earliest usable position)`; every placement advances both, so
-this is another DAG solved by a reverse sweep. The position is a `(part, char offset)` pair, not a
-bare part index, which is what lets several runs share one static part.
+overlap. The state is `(run index, earliest usable position)`. A position is a `(part, char offset)`
+pair. Offsets distinguish non-overlapping occurrences within static text. Inside a rule the offset is
+always zero: several runs might fit in one value, but their actual offsets are unknown.
 
-Feasibility is decided first, as bits; only a shape that survives pays to materialize its
-compositions. A multi-piece capture (one rule holding pieces of several runs) is re-verified against
-the rule as a whole, since a rule admitting each run alone need not admit them together -- an
-alternation such as `INFO|WARN` admits either and neither pair.
+**Frontier invariant:** if a suffix can be placed from a position, it can also be placed from any
+earlier position. Store just the latest such position per suffix. Starting with the end of the shape
+for the empty suffix, walk backwards. For each run, take the maximum start among placements whose
+`next_available()` is at or before the next frontier. No such placement means the shape cannot match.
+This is exact for placement order, not for shared rule values. A capture holding pieces of several
+runs is re-verified against the rule as a whole: `INFO|WARN` admits either run but not both.
 
 #### Rendering
 
@@ -641,7 +643,8 @@ With `Q` = query length, `R` = number of runs, `P` = shape parts, `L` = shape li
 - Runs: `O(Q)`, once per query.
 - Rule matching: `O(rule size)` per distinct `(rule, query)`; memoized, shape-independent.
 - 1 (`can_match`): `O(variables + Q)` fast, `O(P x Q)` worst; bits only.
-- 2 (`compose`): `O(R x positions x placements)`, plus enumeration, budgeted.
+- 2 (`compose`): `O(total placements)` time and `O(R)` space for feasibility, then budgeted
+    enumeration.
 - 3 (engine): `O(shape NFA x query NFA)`; shape NFA truncated to the last reachable part when
     unanchored.
 

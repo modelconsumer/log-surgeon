@@ -61,6 +61,41 @@ fn rendered(table: &PlacementTable, run: usize) -> Vec<String> {
     out
 }
 
+/// Compare the frontier with exhaustive placement order, including ties inside a shared rule.
+#[test]
+fn reachable_positions_form_a_prefix() {
+    fn reachable(rows: &[Vec<Placement>], from: Position) -> bool {
+        let Some((row, rest)) = rows.split_first() else {
+            return true;
+        };
+        row.iter().any(|placement| {
+            placement.start() >= from && reachable(rest, placement.next_available())
+        })
+    }
+
+    let spec = test_spec();
+    for (shape, query) in [
+        ("aaa", "*aa*aa*"),
+        ("%word%", "*a*a*"),
+        ("aa%word%aa%digits%", "*a*a*a*1*"),
+        ("ab%word%", "*b*a*"),
+        ("abc", "*d*"),
+        ("abc", "*"),
+    ] {
+        let (model, _, table) = table_for(&spec, shape, query);
+        let dp = Reachability::compute(&table, model.parts.len());
+        for run in 0..=table.placements.len() {
+            for &from in dp.positions() {
+                assert_eq!(
+                    reachable(&table.placements[run..], from),
+                    dp.is_reachable(run, dp.index_of(from)),
+                    "{shape:?} {query:?} at run {run}, position {from:?}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn splits_a_query_into_runs() {
     let (_, runs) = decomposed("*abc*def*");

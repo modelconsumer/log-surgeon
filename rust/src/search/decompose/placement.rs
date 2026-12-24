@@ -16,10 +16,8 @@
 //! immediately, without touching an automaton.
 //!
 //! **Composition**: choose one placement per run such that the placements occur left to right and
-//! do not overlap. This is a reachability problem over `(run index, shape position)` -- every
-//! placement advances both -- so it is solved by the same kind of reverse DP sweep as
-//! [`crate::search::decompose::prefilter`], in `O(runs x positions x placements)`, rather than by
-//! enumerating choices.
+//! do not overlap. A reverse sweep finds the latest feasible start of each suffix in one pass over
+//! the placements, without enumerating choices. See [`Reachability`].
 //!
 //! # Positional identity
 //!
@@ -484,22 +482,33 @@ fn characters_fit(variable: &crate::search::decompose::Variable, characters: &[c
 /// where no fixed position exists.
 pub type Position = (usize, usize);
 
-/// The composition feasibility DP over `(run index, earliest available position)`.
+/// The latest position from which each suffix can be placed, or `None` for an impossible suffix.
 ///
-/// `reachable[i][p]` is true when runs `i..` can all be placed without starting before position
-/// `p`. Solved by a reverse sweep, since every placement advances both coordinates.
-///
-/// The state is a *position* rather than a part index, so the state space is discretised: only
-/// positions where some placement starts, or where some placement leaves off, can ever be visited.
-/// Keeping this as bits, separate from enumerating the compositions, is what lets a shape be
-/// rejected in polynomial time even when the number of compositions is large, and bounds memory on
-/// shapes with tens of thousands of parts.
+/// A placement available from a position is also available from any earlier one. So the reachable
+/// positions form a prefix, and we only need its last element. The empty suffix fits even at the
+/// end of the shape. This decides order only: shared captures still need joint verification.
+pub(super) fn latest_starts(table: &PlacementTable, num_parts: usize) -> Vec<Option<Position>> {
+    let mut latest = vec![None; table.placements.len() + 1];
+    latest[table.placements.len()] = Some((num_parts, 0));
+    for (run, row) in table.placements.iter().enumerate().rev() {
+        let Some(limit) = latest[run + 1] else {
+            break;
+        };
+        latest[run] = row
+            .iter()
+            .filter(|placement| placement.next_available() <= limit)
+            .map(Placement::start)
+            .max();
+    }
+    latest
+}
+
+/// Indexed view of placement feasibility. Composition uses the frontier directly, without paying
+/// to collect and sort the positions for this interface.
 #[derive(Clone, Debug)]
 pub struct Reachability {
-    /// The distinct positions a composition can be in, sorted.
     positions: Vec<Position>,
-    /// `reachable[(run * positions.len()) + position]`.
-    reachable: Vec<bool>,
+    latest: Vec<Option<Position>>,
 }
 
 impl Reachability {
@@ -513,35 +522,16 @@ impl Reachability {
         positions.sort_unstable();
         positions.dedup();
 
-        let num_runs: usize = table.placements.len();
-        let width: usize = positions.len();
-        let mut this: Self = Self {
+        Self {
             positions,
-            reachable: vec![false; (num_runs + 1) * width],
-        };
-
-        // With no runs left, every position is fine.
-        for position in 0..width {
-            this.reachable[(num_runs * width) + position] = true;
+            latest: latest_starts(table, num_parts),
         }
-
-        for run in (0..num_runs).rev() {
-            for position in 0..width {
-                this.reachable[(run * width) + position] =
-                    table.placements[run].iter().any(|placement| {
-                        (placement.start() >= this.positions[position])
-                            && this.is_reachable(run + 1, this.index_of(placement.next_available()))
-                    });
-            }
-        }
-
-        this
     }
 
     /// Whether runs `run..` can all be placed without starting before `positions[position]`.
     #[must_use]
     pub fn is_reachable(&self, run: usize, position: usize) -> bool {
-        self.reachable[(run * self.positions.len()) + position]
+        self.latest[run].is_some_and(|last| self.positions[position] <= last)
     }
 
     /// The sorted positions the DP ranges over; `position` indices refer into this.

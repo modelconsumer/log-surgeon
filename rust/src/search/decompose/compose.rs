@@ -3,12 +3,11 @@
 //! # The DP
 //!
 //! A [`Composition`] chooses one placement per run such that the chosen placements run left to
-//! right and do not overlap. The state is `(run index, earliest usable part)` and every placement
-//! advances both, so the state space is a DAG and is solved by a reverse sweep -- the same
-//! structure as [`crate::search::decompose::prefilter`], and the reason feasibility can be decided
-//! in `O(runs x parts x placements)` even when the number of compositions is large.
+//! right and do not overlap. The state is `(run index, earliest usable position)`. Every placement
+//! advances the run index but not necessarily the position: two runs can share a rule. A reverse
+//! sweep finds the latest feasible start position of each suffix.
 //!
-//! Enumeration is separated from feasibility (`Reachability`, checked before enumerating), so that
+//! Enumeration is separated from feasibility (`latest_starts`, checked before enumerating), so that
 //! a shape can be *rejected* cheaply, and only a shape that survives pays for materializing its
 //! decompositions. A [`ComposeBudget`] caps enumeration, so a pathological shape degrades to "no
 //! conclusion" instead of exploding.
@@ -51,12 +50,13 @@ use crate::search::LeafQuery;
 use crate::search::SymbolicChar;
 use crate::search::decompose::Placement;
 use crate::search::decompose::PlacementTable;
+use crate::search::decompose::Position;
 use crate::search::decompose::Query;
 use crate::search::decompose::RunFitCache;
 use crate::search::decompose::ShapeModel;
 use crate::search::decompose::ShapePart;
-use crate::search::decompose::placement::Reachability;
 use crate::search::decompose::placement::char_count;
+use crate::search::decompose::placement::latest_starts;
 use crate::search::decompose::run_fit::Side;
 use crate::search::render_query_string;
 
@@ -439,12 +439,8 @@ pub fn compose(
         return Composed::Impossible;
     }
 
-    // Feasibility first, as *bits*. Keeping this separate from enumeration is what bounds memory:
-    // materializing the compositions at every state instead would cost `states x compositions`, and
-    // a shape can have tens of thousands of parts. See [`Reachability`].
-    let reachability: Reachability = Reachability::compute(table, model.parts.len());
-
-    if !reachability.is_reachable(0, 0) {
+    let latest = latest_starts(table, model.parts.len());
+    if latest[0].is_none() {
         return Composed::Impossible;
     }
 
@@ -456,9 +452,9 @@ pub fn compose(
     if !enumerate(
         model,
         table,
-        &reachability,
+        &latest,
         0,
-        0,
+        (0, 0),
         &mut choices,
         &mut compositions,
         budget,
@@ -662,9 +658,9 @@ fn symbolic_value_of(
 fn enumerate(
     model: &ShapeModel,
     table: &PlacementTable,
-    reachability: &Reachability,
+    latest: &[Option<Position>],
     run: usize,
-    position: usize,
+    position: Position,
     choices: &mut Vec<usize>,
     compositions: &mut Vec<Composition>,
     budget: ComposeBudget,
@@ -677,12 +673,10 @@ fn enumerate(
         return true;
     }
 
+    let limit = latest[run + 1].expect("reached a feasible suffix");
     for (choice, placement) in table.placements[run].iter().enumerate() {
-        if placement.start() < reachability.positions()[position] {
-            continue;
-        }
-        let next: usize = reachability.index_of(placement.next_available());
-        if !reachability.is_reachable(run + 1, next) {
+        let next = placement.next_available();
+        if placement.start() < position || next > limit {
             continue;
         }
 
@@ -690,7 +684,7 @@ fn enumerate(
         let ok: bool = enumerate(
             model,
             table,
-            reachability,
+            latest,
             run + 1,
             next,
             choices,
