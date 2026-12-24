@@ -506,8 +506,8 @@ impl LeftmostScratch {
 }
 
 impl Tdfa {
-    /// Panics if the number of states is greater than [`STATE_MASK`] (`2 ** 15` or approximately
-    /// 32k states as of 2026-10-06).
+    /// Panics if the number of states is greater than [`STATE_MASK`] (`2 ** 15` as of 2026-10-06,
+    /// i.e. approximately 32k states).
     pub fn flatten(&self) -> FlattenedDfa {
         assert!(
             self.states.len() <= usize::from(STATE_MASK),

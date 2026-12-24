@@ -35,7 +35,7 @@ use crate::utils::utf8::lead_byte_of;
 /// borrow of a `const` temporary (as in [`crate::log_event::LogEvent::BLANK`]) is not allowed.
 pub static BLANK: ParsingSpec = ParsingSpec {
     rules: Vec::new(),
-    placeholders: BTreeMap::new(),
+    placeholders: Vec::new(),
     delimiters: String::new(),
     encodings: Vec::new(),
     combined_dfa: FlattenedDfa::BLANK,
@@ -50,7 +50,10 @@ pub static BLANK: ParsingSpec = ParsingSpec {
 #[derive(Debug, Clone)]
 pub struct ParsingSpecBuilder {
     rules_by_priority: BTreeMap<i32, Vec<(Arc<str>, AnchoredRegex)>>,
-    placeholders: BTreeMap<String, Regex>,
+    /// Placeholder definitions in insertion order, which is dependency order for spec file
+    /// definitions (placeholders must be defined before they are used).
+    placeholders: Vec<Regex>,
+    placeholder_indices: BTreeMap<String, usize>,
     encodings: Vec<Arc<Encoding>>,
 
     /// Cached (canonicalized) DFA for [`ParsingSpec::combined_dfa`].
@@ -63,7 +66,8 @@ impl ParsingSpecBuilder {
     pub fn new() -> Self {
         Self {
             rules_by_priority: BTreeMap::new(),
-            placeholders: BTreeMap::new(),
+            placeholders: Vec::new(),
+            placeholder_indices: BTreeMap::new(),
             encodings: Vec::new(),
             maybe_cached_dfa: None,
             delimiters: ParsingSpec::DEFAULT_DELIMITERS.to_owned(),
@@ -183,10 +187,14 @@ impl ParsingSpecBuilder {
         assert!(!name.is_empty());
         assert_ne!(name, "delimiters");
 
-        let maybe_old: Option<Regex> = self.placeholders.insert(name, regex);
-        if let Some(old) = maybe_old {
+        if let Some(&idx) = self.placeholder_indices.get(&name) {
+            let old: Regex = std::mem::replace(&mut self.placeholders[idx], regex);
             return Err(old);
         }
+
+        let idx: usize = self.placeholders.len();
+        self.placeholders.push(regex);
+        self.placeholder_indices.insert(name, idx);
 
         Ok(self)
     }
@@ -333,9 +341,22 @@ impl ParsingSpecBuilder {
             "the lexer's scan must never match a UTF-8 continuation byte",
         );
 
+        let placeholders: Vec<(String, Regex)> = {
+            let mut names: Vec<Option<String>> = vec![None; self.placeholders.len()];
+            for (name, idx) in self.placeholder_indices {
+                names[idx] = Some(name);
+            }
+            Vec::from_iter(
+                names
+                    .into_iter()
+                    .zip(self.placeholders)
+                    .map(|(name, regex)| (name.expect("placeholder is missing its name"), regex)),
+            )
+        };
+
         ParsingSpec {
             rules,
-            placeholders: self.placeholders,
+            placeholders,
             delimiters: self.delimiters,
             encodings: self.encodings,
             combined_dfa,
@@ -351,7 +372,8 @@ impl ParsingSpecBuilder {
 
 impl RegexPlaceholderLookup for ParsingSpecBuilder {
     fn lookup(&mut self, name: &str) -> Option<Regex> {
-        self.placeholders.get(name).cloned()
+        let idx: usize = *self.placeholder_indices.get(name)?;
+        Some(self.placeholders[idx].clone())
     }
 }
 
@@ -363,7 +385,7 @@ impl RegexPlaceholderLookup for ParsingSpecBuilder {
 #[derive(Debug, Clone)]
 pub struct ParsingSpec {
     pub rules: Vec<RootRule>,
-    pub placeholders: BTreeMap<String, Regex>,
+    pub placeholders: Vec<(String, Regex)>,
 
     pub delimiters: String,
 

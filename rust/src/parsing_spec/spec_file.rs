@@ -58,7 +58,7 @@ impl ParsingSpec {
         ))
         // Empty line, pretty.
         .chain(std::iter::once(String::new()))
-        // Placeholders.
+        // Placeholders are stored in declaration order, which is dependency order.
         .chain(self.placeholders.iter().map(|(name, regex)| {
             let pattern: String = regex.to_pattern();
             format!("!{name}: \"{pattern}\"")
@@ -410,6 +410,29 @@ mod test {
         };
 
         assert_eq!(spec1, spec2);
+    }
+
+    #[test]
+    fn placeholder_definition_ordering_roundtrip() {
+        let definition: &str = concat!(
+            "delimiters: \" \\n\"\n",
+            "!z: \"hello\"\n",
+            "!a: \"(?<z>) world\"\n",
+            "r1: \"(?<a>)+\"\n",
+        );
+        let spec1: ParsingSpec = ParsingSpecBuilder::from_parsing_spec_definition(definition)
+            .unwrap()
+            .build();
+        let serialized: String = spec1.to_parsing_spec_definition();
+        let spec2: ParsingSpec = ParsingSpecBuilder::from_parsing_spec_definition(&serialized)
+            .unwrap()
+            .build();
+
+        assert_eq!(spec1, spec2);
+        // Dependencies must precede their dependents in the serialized definition.
+        let z_line: usize = serialized.find("!z:").unwrap();
+        let a_line: usize = serialized.find("!a:").unwrap();
+        assert!(z_line < a_line);
     }
 
     #[test]
