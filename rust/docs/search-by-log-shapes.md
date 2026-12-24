@@ -437,12 +437,14 @@ different things -- this is `symbolic_value_of`'s `padding` parameter:
     characters of the part the run does not cover, and appears if and only if there are some.
     Anchoring and run continuation need no special case: a run flowing in from the previous part
     necessarily begins at offset 0, and one flowing out necessarily reaches the text's end. The
-    offsets are reduced to two flags, `Literal::pad_before`/`pad_after`, when a composition is
-    built, and compositions differing only in those flags are merged by OR-ing them
-    (`merge_by_padding`): the text is fixed, so where within it a run sits is unobservable, and
-    adding padding cannot invalidate a match on that fixed text. Only surviving compositions enter
-    this merge. For instance, `*aa*` on `aaa` can now use just the last occurrence and report
-    `'*aa'` without enumerating `'aa*'`.
+    offsets become two flags, `Literal::pad_before`/`pad_after`, when a composition is built.
+
+    **New: one offset per attribution.** Consider the first run where two assignments with the same
+    pieces differ in static offset. A straddle or an anchor fixes that offset, so this must be an
+    unanchored run wholly within static text. Either the guaranteed suffix has already selected one
+    placement or the earliest available guarantee dominates every later occurrence in the part.
+    The old padding merge is therefore unnecessary. For instance, `*aa*` on `aaa` can use just the
+    last occurrence and report `'*aa'` without enumerating `'aa*'`.
 
     This is the opposite of the intuition that "static text must match verbatim, so it is never
     padded". Precisely *because* it is verbatim, a value covering only part of it must be free to
@@ -726,8 +728,6 @@ With `Q` = query length, `R` = number of runs, `P` = shape parts, `L` = shape li
     it panics rather than returning an error or degrading. This predates the decomposition work and
     is only reachable when tier 1 and tier 2 both decline, which the tier-2 composition budget makes
     rare; it is still a live crash for an input that gets there.
-- **Padding merges are looser than the group they replace.** See [Rendering](#rendering); sound, but
-    a merged static value can admit strings that no single placement does.
 - **Coverage is not minimality.** The algorithm proves local substitutions, not arbitrary
     containment or coverage by a union of predicates. Static values can also differ from the
     engine's, for example when a wildcard separates adjacent runs in fixed text.

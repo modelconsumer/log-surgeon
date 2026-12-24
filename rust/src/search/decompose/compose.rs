@@ -24,16 +24,15 @@
 //!
 //! Static text is reported even where the query does not constrain it, as a `'*'` sub-query, so the
 //! output has the same shape as the engine's and [`crate::search::SearchString::search_by_name`]'s:
-//! a run split across static text and a rule yields one sub-query for each. This is pure rendering
-//! -- the parts and their attribution are already known, so no automaton or simulation is involved.
+//! a run split across static text and a rule yields one sub-query for each. A static value must
+//! glob-match its part exactly. [`symbolic_value_of`] pads it according to the chosen offsets.
 //!
-//! A static sub-query's value must glob-match its part's text *exactly*, so a run covering only
-//! part of a stretch is padded with `*` on both sides; see [`symbolic_value_of`], which decides
-//! this from where the pieces sit rather than from whether the part is a rule. Compositions that
-//! differ *only* in where pieces sit within static text are one decomposition, and are merged; see
-//! [`merge_by_padding`].
+//! There is no need to merge assignments differing only in static offsets. At their first
+//! difference, a straddle or anchor would fix the offset. Otherwise the run lies wholly in static
+//! text and is guaranteed. Of its available occurrences in that part, only one can survive
+//! dominance: either the suffix is completed directly or an earlier finish covers later ones.
 //!
-//! References *after* the last constrained capture are omitted when the query is not anchored at
+//! References *after* the last attributed part are omitted when the query is not anchored at
 //! the end: its trailing wildcard leaves them unconstrained, so they add nothing. Their static text
 //! is still reported, since that is where the trailing wildcard applies; if the rendering ends in
 //! static text, that value gets a trailing `*` for them.
@@ -344,8 +343,7 @@ pub struct Capture {
 /// Where in the text the pieces sit is *not* recorded, only whether text of the part remains before
 /// the first piece and after the last. Static text is fixed, so the exact offsets carry no
 /// information for the user; they matter only to the composition DP (which has already run) and to
-/// padding (which these flags decide). Dropping them is what lets [`merge_by_padding`] treat
-/// compositions that differ only in offsets as the one decomposition they are.
+/// padding (which these flags decide).
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Literal {
     /// Index into [`ShapeModel::parts`].
@@ -465,10 +463,6 @@ pub fn compose(
     ) {
         return Composed::Unknown;
     }
-
-    // Compositions differing only in where text sits within static parts are one decomposition.
-    // Merged before verification, which only inspects captures, so it is unaffected.
-    let mut compositions: Vec<Composition> = merge_by_padding(compositions);
 
     // A rule holding pieces of several runs was validated one run at a time; check it against all
     // of them together. An alternation such as `INFO|WARN` admits either run alone but never both.
@@ -823,49 +817,4 @@ fn build_composition(model: &ShapeModel, table: &PlacementTable, choices: &[usiz
     }
 
     Composition { captures, literals }
-}
-
-/// Merges compositions that differ only in the padding of their static parts.
-///
-/// Such compositions place the same query text in the same parts and differ only in *where* within
-/// some static text it sits (`*aa*` against `aaa` at offset 0 or 1), which the user cannot observe:
-/// the text is fixed. Each is rendered as a different glob (`'aa*'`, `'*aa'`), so without merging
-/// the one decomposition is reported several times.
-///
-/// The merge ORs the padding flags (`'*aa*'`). That is sound: adding a `*` to either end of a glob
-/// that matches the part's text still matches it, so every message the group matches, the merged
-/// value matches too.
-///
-/// It is **not** exact: the merged value can be strictly looser than the group. `L('*aa*')`
-/// contains `baab`, which neither `'aa*'` nor `'*aa'` admits; in general the union of the members
-/// is not expressible as one glob. What the merge preserves is what the user can act on -- which
-/// parts the query text lands in, and in what order -- and it keeps one decomposition from being
-/// reported once per offset. Only surviving assignments are merged: a guaranteed completion can
-/// already have selected just one offset, in which case its own padding is retained.
-fn merge_by_padding(compositions: Vec<Composition>) -> Vec<Composition> {
-    let mut merged: BTreeMap<Composition, Composition> = BTreeMap::new();
-
-    for composition in compositions.into_iter() {
-        let mut key: Composition = composition.clone();
-        for literal in key.literals.iter_mut() {
-            literal.pad_before = false;
-            literal.pad_after = false;
-        }
-
-        match merged.get_mut(&key) {
-            Some(existing) => {
-                for (mine, theirs) in
-                    std::iter::zip(existing.literals.iter_mut(), composition.literals)
-                {
-                    mine.pad_before |= theirs.pad_before;
-                    mine.pad_after |= theirs.pad_after;
-                }
-            },
-            None => {
-                merged.insert(key, composition);
-            },
-        }
-    }
-
-    Vec::from_iter(merged.into_values())
 }

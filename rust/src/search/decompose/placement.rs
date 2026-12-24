@@ -948,10 +948,9 @@ impl Straddle<'_> {
 /// - **Composition** enters the part at offset `0` or wherever the previous run left off
 ///     (`entries`), and only ever needs the earliest occurrence at or after each such position: an
 ///     earlier end leaves strictly more room for the runs after.
-/// - **Rendering** reads only *where* a piece sits in the text (its start and whether it reaches
-///     the end), and the compositions that differ only there are merged (`merge_by_padding`),
-///     OR-ing the padding flags. Keeping the occurrences flush with the text's start or end is what
-///     supplies each side of the merge, so they are always kept.
+/// - **Anchoring** can require a flush occurrence at either end. Keep both boundaries even when
+///     an earlier interior occurrence would leave more room. Rendering uses the actual offsets of
+///     the chosen witness to decide padding.
 ///
 /// A long stretch of repeated characters (a banner of `=`, say) holds a run at very many
 /// overlapping offsets; keeping only these keeps a shape out of the [`MAX_PLACEMENTS_PER_RUN`] cap

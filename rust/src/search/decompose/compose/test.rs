@@ -435,6 +435,12 @@ fn one_guaranteed_completion_covers_all_offsets_and_parts() {
         interpretations_of(&spec, "xx%word%xx", "*x*")
     );
     assert!(!composes(&spec, "aaa", "*aa*aa*"));
+    // Without a guaranteed tail, the earliest finish wins. There is still only one offset,
+    // even with overlapping occurrences and an earlier run sharing the static part.
+    assert_eq!(
+        vec!["'a*aa*' <word=*b*>"],
+        interpretations_of(&spec, "aaaa %word%", "*a*aa*b*")
+    );
 }
 
 #[test]
