@@ -647,34 +647,15 @@ fn parse_bracketed_expression(input: &str) -> ParsingResult<'_, Regex> {
 }
 
 fn parse_bracketed_inside(input: &str) -> ParsingResult<'_, (bool, Vec<(char, char)>)> {
-    use nom::branch::alt;
-    use nom::combinator::success;
-    use nom::combinator::value;
-    use nom::sequence::pair;
+    use nom::combinator::opt;
 
-    #[derive(Clone, Copy, Eq, PartialEq)]
-    enum FirstChar {
-        Negation,
-        EscapedCaret,
-    }
-
-    let (mut input, maybe_first_char): (&str, Option<FirstChar>) = alt((
-        value(Some(FirstChar::Negation), parse_char::<'^'>),
-        value(
-            Some(FirstChar::EscapedCaret),
-            pair(parse_char::<'\\'>, parse_char::<'^'>),
-        ),
-        success(None),
-    ))
-    .parse(input)?;
-
-    let negated: bool = maybe_first_char == Some(FirstChar::Negation);
+    // Parse the optional negation first. Escaped `\^` is intentionally left for
+    // `parse_bracketed_item`, since it may be the start of a range (e.g. `[\^-a]`).
+    let (mut input, negated): (&str, bool) = opt(parse_char::<'^'>)
+        .map(|maybe_negation| maybe_negation.is_some())
+        .parse(input)?;
 
     let mut items: Vec<(char, char)> = Vec::new();
-
-    if maybe_first_char == Some(FirstChar::EscapedCaret) {
-        items.push(('^', '^'));
-    }
 
     loop {
         let new_items: Vec<(char, char)>;
@@ -976,6 +957,29 @@ mod test {
             let b: Regex = Regex::from_pattern(r"[abc]").unwrap();
             assert_eq!(a, b);
         }
+    }
+
+    #[test]
+    fn bracket_range_starting_with_escaped_caret() {
+        let expected: Regex = Regex::BracketedRanges {
+            negated: false,
+            items: vec![('^', 'a')],
+        };
+        let regex: Regex = Regex::from_pattern(r"[\^-a]").unwrap();
+        assert_eq!(regex, expected);
+        assert_eq!(regex.to_pattern(), r"[\^-a]");
+        assert_eq!(Regex::from_pattern(&regex.to_pattern()).unwrap(), expected);
+
+        let negated: Regex = Regex::from_pattern(r"[^\^-a]").unwrap();
+        assert_eq!(
+            negated,
+            Regex::BracketedRanges {
+                negated: true,
+                items: vec![('^', 'a')],
+            }
+        );
+        assert_eq!(negated.to_pattern(), r"[^\^-a]");
+        assert_eq!(Regex::from_pattern(&negated.to_pattern()).unwrap(), negated);
     }
 
     #[test]
@@ -1326,7 +1330,10 @@ mod test {
             r"[a^]",
             r"[^^]",
             r"[^\^a]",
+            // Ranges starting with a literal caret.
             r"[\^-a]",
+            r"[^\^-a]",
+            r"[\^-_]",
             // Nested repetitions.
             r"(a+)+",
             r"(a+)?b",

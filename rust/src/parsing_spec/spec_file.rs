@@ -436,6 +436,23 @@ mod test {
     }
 
     #[test]
+    fn escaped_pattern_and_delimiters_roundtrip() {
+        let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
+        builder.set_delimiters(" \"\\'\t\r\n()[]{}.*+?|^$-");
+        builder.add_rule("quote", r#"\"'\\"#).unwrap();
+        builder.add_rule("caret_range", r"[\^-a]").unwrap();
+        builder.add_rule("unicode", r"\u{0434}\u{01f600}").unwrap();
+        let spec1: ParsingSpec = builder.build();
+
+        let serialized: String = spec1.to_parsing_spec_definition();
+        let spec2: ParsingSpec = ParsingSpecBuilder::from_parsing_spec_definition(&serialized)
+            .unwrap()
+            .build();
+
+        assert_eq!(spec1, spec2);
+    }
+
+    #[test]
     fn placeholder_inside_placeholder() {
         // Just making sure this succeeds.
         let _spec: ParsingSpec = spec! {
