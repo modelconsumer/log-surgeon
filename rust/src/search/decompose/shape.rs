@@ -80,8 +80,8 @@ pub struct Variable {
     ///
     /// Feasibility is decided over *all* of them -- [`Self::charset`] is their union,
     /// [`Self::can_match_empty`] their disjunction, and rule matching goes through
-    /// `search_by_name`, which tries every row -- but rendering attributes the value to the
-    /// **first** only. Every row shares one `fully_qualified_name` (it is the shape's name, by
+    /// the cached rule automata. A guarantee must hold across all rows. Rendering takes the name
+    /// from the **first** only. Every row shares one `fully_qualified_name` (the shape's name, by
     /// construction), so the reported [`crate::search::LeafQuery`] is the same whichever is picked.
     /// Only the [`CaptureRef`] differs, and interpretations do not carry it; a consumer needing to
     /// know *which* alternative accepted a value cannot get it from the decomposer, whereas the

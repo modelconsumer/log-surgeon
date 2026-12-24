@@ -229,11 +229,11 @@ rules may share a name (`%num%` with `num = [0-9]+` and `num = 0x[0-9a-f]+`), or
 occur in several places of one rule (`%foo.bar%` with `(?<bar>[a-z]+)|(?<bar>[0-9]+)`).
 
 *Feasibility* is decided over all of them: `charset` is their union, `can_match_empty` their
-disjunction, and rule matching goes through `search_by_name`, which tries every row. *Rendering*
-attributes the value to `alternatives.first()`. Every row shares the shape's `fully_qualified_name`,
-so the reported sub-query is the same whichever row is picked, and for both examples above the
-decomposer and the engine agree on the reported value. What is lost is which `CaptureRef` accepted
-the value: interpretations do not carry it, whereas the engine's path records the rule it traversed.
+disjunction, and rule matching tries the cached automata until one admits the piece. A **guarantee**
+requires every definition to pass. *Rendering* takes the name from `alternatives.first()` because
+all rows share the shape's `fully_qualified_name`. It emits just one slot per variable occurrence.
+What is lost is which `CaptureRef` accepted the value: interpretations do not carry it, whereas the
+engine's path records the rule it traversed.
 
 Whether an ambiguous name should be rejected when building the model, or reported once per accepting
 alternative, is an open design question; until it is decided, `first()` is kept and documented.
@@ -454,9 +454,8 @@ Static text is reported whether or not the query constrains it, matching the eng
 `search_by_name`'s output shape: a stretch the query's wildcard merely passes over becomes a `'*'`
 sub-query. So a run `foobar` against `foo%rule%` yields two sub-queries, `'foo'` and `(?<rule>bar)`.
 Consecutive static parts are merged into one sub-query (an escaped `%%` tokenizes into two adjacent
-parts, and `Interpretation::invariants` forbids two static sub-queries in a row). This is pure
-rendering: the parts and their attribution are already known, so it needs no automaton or
-simulation.
+parts, and `Interpretation::invariants` forbids two static sub-queries in a row). Static rendering
+needs no simulation. Rule simplification can consult `RunFitCache` but never builds a shape TNFA.
 
 For a query ending in `*`, rule references after the last part with an attributed piece are omitted.
 A guaranteed piece still counts as attributed even if its predicate becomes `*`. The remaining parts
@@ -694,12 +693,16 @@ The properties the implementation must preserve, and where they are pinned:
     (`covers_is_a_partial_order_in_normal_form`).
 - `src/search/decompose/*/test.rs`: Unit tests for placement, composition, run fit, prefilter,
     shape, and cache.
-- `tests/local_search.rs::blk_id_full_log_message`: End-to-end corpus run; also a performance
-    baseline.
 
-The differential test is the one to update when semantics change: it runs both sides (public entry
-point vs. `interpretations_for_log_shape_via_engine`) over a query sweep that mixes literal and
-wildcard interleavings plus a deterministic pseudo-random sweep, and asserts they agree.
+With `spec4.txt` and `log_shapes.rs` available locally, run the query-generation benchmark with:
+
+```sh
+cargo test --release --test decompose_invariant benchmark -- --ignored --nocapture
+```
+
+Compare warm medians and output counts, not just elapsed time. `*Container*` has few unconditional
+matches, while `*INFO*blk*` exercises repeated placements. The adjacent-variable query has many
+necessary splits and measures overhead when no alternatives can be dropped.
 
 ### Complexity
 
@@ -745,17 +748,18 @@ With `Q` = query length, `R` = number of runs, `P` = shape parts, `L` = shape li
 - `src/search/decompose/shape.rs` -- `ShapeModel`, `Variable`, anchoring helpers.
 - `src/search/decompose/query.rs` -- the `Query` the decomposer sees: symbols, runs, anchoring.
 - `src/search/decompose/prefilter.rs` -- the rejection DP and its fast path.
-- `src/search/decompose/placement.rs` -- `Placement`, `PlacementTable`, `last_reachable_part`,
-    composition DP.
-- `src/search/decompose/compose.rs` -- composition enumeration and rendering.
+- `src/search/decompose/placement.rs` -- placements, feasibility frontier, reserved spans and
+    independent proof after a placement cap.
+- `src/search/decompose/compose.rs` -- guaranteed suffixes, dominance, enumeration and rendering.
 - `src/search/decompose/run_fit.rs` -- `Pinned` and `RunFitCache`, the per-rule match memo.
+- `src/search/decompose/run_fit/guarantee.rs` -- bounded proof for one pinned literal.
 - `src/search/decompose/cache.rs` -- `ShapeModelCache`.
 - `src/search/decompose/memo.rs` -- `Memo`, the get-or-compute map behind both caches.
 - `src/parsing_spec.rs` -- `automata_for_shape` / `automata_for_fragments`, `split_log_shape`.
 - `src/nfa.rs`, `src/nfa/search_decomposition.rs` -- the engine.
 
 Tests: `tests/search_anchoring.rs`, `tests/search_shape_support.rs`, `tests/shape_narrowing.rs`,
-`tests/decompose_differential.rs`, `tests/decompose_invariant.rs`.
+`tests/decompose_differential.rs`, `tests/decompose_invariant.rs`, `tests/search_rows.rs`.
 
 [search-by-log-shapes]: ../src/search.rs
 [search-parse]: ../src/search/query.rs

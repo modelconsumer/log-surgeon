@@ -9,6 +9,8 @@ use log_surgeon::search::decompose::RunFitCache;
 use log_surgeon::search::decompose::ShapeModel;
 use log_surgeon::search::decompose::compose;
 
+const LOG_SHAPES: &[&str] = include!("../log_shapes.rs");
+
 /// Literal attribution belongs to the composition. Rendering may discard guaranteed predicates,
 /// but must keep the ordinal of every variable that remains.
 #[test]
@@ -17,7 +19,6 @@ fn composition_preserves_runs_and_rendering_preserves_positions() {
     let spec: ParsingSpec = ParsingSpecBuilder::from_parsing_spec_definition(&spec)
         .unwrap()
         .build();
-    const LOG_SHAPES: &[&str] = include!("../log_shapes.rs");
 
     const QUERIES: &[&str] = &[
         "*blk_1073746491_5667*",
@@ -100,4 +101,50 @@ fn composition_preserves_runs_and_rendering_preserves_positions() {
 
     println!("checked {checked} interpretations over {shapes_with_output} (query, shape) pairs");
     assert!(checked > 1000, "only {checked} checked");
+}
+
+/// Time only query generation, excluding spec construction, cold shape resolution, counting and
+/// destruction of the results. No timing assertions: comparison is between builds on one machine.
+#[test]
+#[ignore = "requires local spec4.txt and a release build for meaningful timings"]
+fn benchmark_shape_search() {
+    fn measure(spec: &ParsingSpec, shapes: &[&str], text: &str, rounds: usize) {
+        let query = SearchString::parse(text).unwrap();
+        let mut times = Vec::with_capacity(rounds);
+        for round in 0..=rounds {
+            let start = std::time::Instant::now();
+            let results = query.search_by_log_shapes(spec, shapes);
+            let elapsed = start.elapsed();
+            if round == 0 {
+                let nonempty = results.iter().filter(|r| !r.is_empty()).count();
+                let count: usize = results.iter().map(Vec::len).sum();
+                let leaves: usize = results.iter().flatten().map(|i| i.leaf_queries.len()).sum();
+                println!("{text:.30}: {nonempty} shapes, {count} interpretations, {leaves} leaves");
+            } else {
+                times.push(elapsed);
+            }
+            std::hint::black_box(results);
+        }
+        times.sort_unstable();
+        println!(
+            "  median of {rounds} warm searches: {:?}",
+            times[rounds / 2]
+        );
+    }
+
+    let source = std::fs::read_to_string("spec4.txt").unwrap();
+    let spec = ParsingSpecBuilder::from_parsing_spec_definition(&source)
+        .unwrap()
+        .build();
+    measure(&spec, LOG_SHAPES, "*Container*", 13);
+    measure(&spec, LOG_SHAPES, "*blk_1073746491_5667*", 9);
+    measure(&spec, LOG_SHAPES, "*INFO*", 9);
+    measure(&spec, LOG_SHAPES, "*INFO*blk*", 3);
+
+    let mut builder = ParsingSpecBuilder::new();
+    builder.add_rule("x", "[ab]+").unwrap();
+    let spec = builder.build();
+    measure(&spec, &["%x%%x%"], &"a".repeat(160), 7);
+    let shape = format!("ababab {}", "%x% ".repeat(14));
+    measure(&spec, &[&shape], "*a*b*a*b*a*b*", 3);
 }
