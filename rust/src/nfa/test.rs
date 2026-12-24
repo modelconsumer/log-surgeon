@@ -141,11 +141,34 @@ fn epsilon_intersection_has_empty_accepting_path() {
         .expect("epsilon is in both languages");
 
     assert_eq!(intersection.states.len(), 1);
+    assert!(matches!(
+        intersection.states[0].transitions,
+        Transitions::Interval(_)
+    ));
+    assert_eq!(intersection.states[0].transitions.len(), 0);
     assert!(matches(&intersection, ""));
 
     let paths: Vec<Path> = intersection.compute_paths(&crate::parsing_spec::BLANK);
     assert_eq!(paths.len(), 1);
     assert!(paths[0].components.is_empty());
+}
+
+#[test]
+fn nested_epsilon_intersection_preserves_empty_string() {
+    let epsilon: Tnfa = Tnfa::epsilon();
+    let inner: Tnfa = epsilon
+        .intersect::<false>(&epsilon)
+        .expect("epsilon is in both languages");
+
+    // Accepts only the empty string, but its begin state reaches acceptance through spontaneous
+    // transitions rather than being accepting itself.
+    let nullable: Tnfa = epsilon.alternate(&epsilon);
+
+    let nested: Tnfa = inner
+        .intersect::<false>(&nullable)
+        .expect("the empty string is in both languages");
+    assert!(matches(&nested, ""));
+    assert!(!matches(&nested, "a"));
 }
 
 #[track_caller]

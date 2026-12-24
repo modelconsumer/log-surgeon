@@ -115,6 +115,10 @@ impl Tnfa {
     /// actually has no outgoing transitions, needs to be handled separately, i.e. as
     /// `(a, u) -> (a, v)`.
     ///
+    /// The returned intersection maintains this representation, including its begin state when
+    /// both operands accept immediately, so the result can be intersected again without losing the
+    /// empty string.
+    ///
     /// When `FOR_SEARCH` set, non-literal interval transitions from `other`, i.e. those
     /// corresponding to a wildcard in the search, remain "maximal", in order to differentiate
     /// between literal edges that "come from" a parsing specification pattern (i.e. "would
@@ -143,7 +147,10 @@ impl Tnfa {
             states: vec![NfaState {
                 idx: NfaIdx::BEGIN,
                 name: Cow::Borrowed("begin"),
-                transitions: Transitions::Spontaneous(Vec::new()),
+                // Canonical empty transition: the both-accepting fast path below leaves this
+                // state's transitions untouched, and an empty `Spontaneous` would hide the other
+                // operand's spontaneous transitions if this intersection is intersected again.
+                transitions: Transitions::Interval(IntervalTree::new()),
                 maybe_accepting_data: None,
             }],
             tags: self.tags.clone(),
