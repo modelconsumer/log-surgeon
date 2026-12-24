@@ -8,11 +8,10 @@ is either
 
 A **search string** is a query using literal text and `*` globs, e.g. `*blk_1073746491_5667*`.
 
-[`SearchString::search_by_log_shapes`][search-by-log-shapes] answers: for each shape, **which
-interpretations of the query does that shape admit?** An interpretation attributes each literal
-character of the search string to a fragment of the log shape. Notably, a "run" of literal search
-text may span multiple fragments of a log shape, and globs may always span anything in between. It
-is the same decomposition a user would perform by hand to understand why their query matched.
+[`SearchString::search_by_log_shapes`][search-by-log-shapes] answers: for each shape, **which rows
+match the query?** It returns interpretations to use as predicates on the shape's table. A literal
+run can span several parts of the shape. Many ways of placing those runs can select the same rows;
+the caller does not need a separate interpretation for each placement.
 
 This document covers the implementation details of search; users should see the [parsing
 specification][parsing-spec] for user-facing concepts.
@@ -50,7 +49,15 @@ pub fn search_by_log_shapes(&self, spec: &ParsingSpec, log_shapes: &[&str])
 ```
 
 The result is **positional**: `result[i]` holds the interpretations for `log_shapes[i]`. Each inner
-vector is a canonical, duplicate-free set.
+vector is sorted and duplicate-free, but is not necessarily minimal.
+
+- **OR** the interpretations. An empty result for a shape means no rows match.
+- **AND** the variable predicates within each interpretation. Static text belongs to the shape,
+    not to a column. Count only non-static leaves, **by occurrence**, even for repeated names.
+- A bare `*` occupies a variable slot but imposes no constraint. Missing trailing variables are
+    unconstrained. An empty value requires an empty string. If no variable is constrained, the
+    interpretation selects the whole table.
+- A legal column value belongs to the union of the languages of all definitions of that leaf name.
 
 Shape models are cached in the spec's [`ShapeModelCache`][shape-model-cache], because building a
 shape's model walks and resolves the whole shape and callers typically search the same shapes for
@@ -354,6 +361,26 @@ for the empty suffix, walk backwards. For each run, take the maximum start among
 This is exact for placement order, not for shared rule values. A capture holding pieces of several
 runs is re-verified against the rule as a whole: `INFO|WARN` admits either run but not both.
 
+#### Guaranteed placements
+
+A placement is **guaranteed** if, given its entire span, it can satisfy its run on every legal row.
+A run entirely in static text qualifies unless an anchor would force earlier or later variables to
+vanish. For example, `a*` on `%optional.pad%a` can start in fixed text only when the variable is
+empty. Likewise `*ab*` on `a%optional.pad%b` crosses a rule pinned to empty; `*a*b*` does not.
+
+Composition uses two substitutions, both **before** building or charging for a composition:
+
+1. Compute a second frontier over guaranteed placements, retaining a witness for each suffix. Pick
+    the latest start that leaves room for the chosen tail. If that suffix fits after the current
+    prefix, use it alone: no continuation can select more rows for this prefix.
+2. Otherwise find the available guaranteed placement with the earliest end. Skip each alternative
+    whose `next_available()` is at or after that end. Any continuation of the alternative is still
+    available, and the separating `*` can absorb the difference. Earlier finishes still matter:
+    `*a*b*` on `%word% a` may need both runs in the variable.
+
+Each substitution uses actual placements, so it cannot invent a match. Neither changes the placement
+table used to bound engine truncation. Neither requires comparing interpretations after rendering.
+
 #### Rendering
 
 [`Composition::to_interpretation`][to-interpretation] turns a composition into the reported result.
@@ -382,13 +409,9 @@ different things -- this is `symbolic_value_of`'s `padding` parameter:
     offsets are reduced to two flags, `Literal::pad_before`/`pad_after`, when a composition is
     built, and compositions differing only in those flags are merged by OR-ing them
     (`merge_by_padding`): the text is fixed, so where within it a run sits is unobservable, and
-    `*aa*` against `aaa` is one decomposition, `'*aa*'`, not `'aa*'` and `'*aa'`. The merge is sound
-    but **not exact**: the merged glob can be strictly looser than the group (`L('*aa*')` holds
-    `baab`, which neither member admits), since a union of globs is not in general one glob. It
-    keeps what a user acts on -- which parts the text lands in, and in what order. The differential
-    test does not fail on the looseness, since its structural comparison strips wildcards, but it
-    does count it among the pairs where the engine is tighter (see [Known
-    Limitations](#known-limitations)).
+    adding padding cannot invalidate a match on that fixed text. Only surviving compositions enter
+    this merge. For instance, `*aa*` on `aaa` can now use just the last occurrence and report
+    `'*aa'` without enumerating `'aa*'`.
 
     This is the opposite of the intuition that "static text must match verbatim, so it is never
     padded". Precisely *because* it is verbatim, a value covering only part of it must be free to
@@ -417,12 +440,8 @@ engine:
 > empty string. Composition renders exactly that, as one empty capture per trailing variable -- the
 > same thing the engine reports; see [Empty captures](#empty-captures).
 
-With capture tightening and empty captures, composition's values match the engine's except for
-static text (see [Known Limitations](#known-limitations)). The differential test still compares a
-normal form that strips wildcards, and separately asserts composition is never tighter than the
-engine. A trailing `*` is emitted only when something actually follows the last constrained part --
-the engine obeys the same rule for the parts its automaton was truncated past, so neither path
-appends it unconditionally.
+A trailing `*` for a dropped tail requires something after the last attributed part. The engine obeys
+the same rule for the parts its automaton was truncated past.
 
 #### Budgets
 
@@ -442,11 +461,9 @@ shape itself.
 `max_compositions` is deliberately generous, because falling back is only worthwhile when the engine
 would do something *different* -- not when it would derive the same answers more slowly. A shape
 that genuinely has many decompositions has them on either path, and enumerating them here is far
-cheaper than walking paths through an intersection. On the HDFS corpus, `*INFO*blk*` against the
-repeated classpath shapes (377 parts, ~190 placements per run) yields ~18 000 distinct
-interpretations: tier 2 enumerates them in ~2 s, whereas the engine exceeds `PATH_TIMEOUT_MILLIS`
-and aborts. At the old cap of 4 096 those four shapes deferred, and the query could not be answered
-at all.
+cheaper than walking paths through an intersection. For example, before dominance pruning,
+`*INFO*blk*` on one HDFS classpath shape yielded 18 144 interpretations. With the initial static
+`INFO` as a witness, only 189 remain. Not every query has such a witness.
 
 `MAX_UNPINNED_SPLITS` caps the candidate split points tried when a run must pass through a rule that
 has *another rule* immediately after it in the shape, so nothing in the static text pins where the
@@ -586,8 +603,12 @@ The properties the implementation must preserve, and where they are pinned:
     rejection must never drop a real result. This is why every candidate cap that cannot be
     exhausted completely must return "no conclusion" rather than an empty placement set; see
     [Budgets](#budgets).
-- **Transparency.** `search_by_log_shapes` must return exactly what the engine alone would. This is
-    what the differential test asserts, comparing rendered structures as sets.
+- **Changed: row equivalence, not structural transparency.** For every legal row, applying the
+    [positional predicates](#public-api) must agree with glob matching the reconstructed message.
+    The result need not enumerate every attribution the engine finds. This applies to shape search,
+    not `search_by_name`.
+- **New: independent witnesses.** A guaranteed placement only covers alternatives if its reserved
+    span is available and leaves room for the continuation. Feasibility alone is not a guarantee.
 - **Truncation transparency.** A truncated automaton must give the same interpretations as the full
     one.
 - **Invariant.** Every literal character of the query appears in the result, in order, however it
@@ -612,11 +633,12 @@ The properties the implementation must preserve, and where they are pinned:
 
 ### Testing
 
-- `tests/decompose_differential.rs`: Transparency over 447 queries x 18 shapes, including
-    end-anchored forms, nullable variables, and pure-static shapes, plus prefilter soundness. The
-    primary safety net. Also pins satisfiability of static values
-    (`static_leaf_query_values_are_satisfiable`), which the structural comparison cannot see, and
-    the two `MAX_UNPINNED_SPLITS` regressions.
+- `tests/search_rows.rs`: For finite rule languages, compare the union of positional predicates
+    against independent glob matching on every reconstructed message. This checks for both missing
+    and extra rows, including repeated names, nullable variables and multiple definitions.
+- `tests/decompose_differential.rs`: Check prefilter soundness, agreement on whether a match exists,
+    and coverage of engine alternatives on the fixture corpus. Also pins satisfiability of static
+    values (`static_leaf_query_values_are_satisfiable`) and both `MAX_UNPINNED_SPLITS` regressions.
 - `tests/search_anchoring.rs`: The anchoring semantics through the public entry point, plus
     `decompose`/engine agreement.
 - `tests/search_shape_support.rs`: Which shapes are supported, pure-static handling, and the panic
@@ -661,11 +683,9 @@ With `Q` = query length, `R` = number of runs, `P` = shape parts, `L` = shape li
     rare; it is still a live crash for an input that gets there.
 - **Padding merges are looser than the group they replace.** See [Rendering](#rendering); sound, but
     a merged static value can admit strings that no single placement does.
-- **Some static values stay looser than the engine's.** The differential sweep finds 3 of 10488
-    pairs where the engine is strictly tighter, all in static text: the padding merge (`*aa*`
-    against `aaa`: `'*aa*'` versus `'*aa'`, `'aa*'`; see [Rendering](#rendering)), and a run
-    boundary that falls between two adjacent characters of the text (`*a*e*r*` against
-    `plain literal text`: `'*a*e*r*'` versus `'*a*er*'`). Both are sound.
+- **Coverage is not minimality.** The algorithm proves local substitutions, not arbitrary
+    containment or coverage by a union of predicates. Static values can also differ from the
+    engine's, for example when a wildcard separates adjacent runs in fixed text.
 - **An ambiguous variable name is attributed to its first alternative.** The reported name is right,
     but which rule accepted the value is not recorded; see [Ambiguous Names](#ambiguous-names).
 

@@ -53,6 +53,11 @@ impl SearchString {
         self.interpretations_for_name(spec, &rows)
     }
 
+    /// Returns a disjunction of interpretations per shape, not every possible assignment of the
+    /// query text. For each legal row, match the non-static leaf queries against the corresponding
+    /// variables in order. All must match within an interpretation. A bare `*` still occupies a
+    /// variable position; omitted trailing variables are unconstrained.
+    ///
     /// Shape models are cached on `spec` (see [`ParsingSpec::shape_models`]), so searching the same
     /// shapes more than once reuses each built model instead of rebuilding it per query.
     pub fn search_by_log_shapes(

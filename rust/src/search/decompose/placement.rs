@@ -91,6 +91,25 @@ impl Placement {
         (self.end_part, offset)
     }
 
+    /// First position guaranteed to be free after this placement. Unlike `next_available`, this
+    /// reserves the rest of the final rule: we cannot tell where in its value the run ended.
+    pub(super) fn reserved_end(&self) -> Position {
+        if self.ends_in_rule() {
+            (self.end_part + 1, 0)
+        } else {
+            self.next_available()
+        }
+    }
+
+    /// Whether this placement needs no leaf constraint when its entire span is available.
+    pub(super) fn is_guaranteed(&self, model: &ShapeModel, run: &Run) -> bool {
+        // Placement checked that any parts outside an anchor *can* vanish. Requiring them to do
+        // so would still be a constraint. The same holds for an empty piece inside a straddle.
+        (!run.anchored_start || self.start_part == 0)
+            && (!run.anchored_end || self.end_part + 1 == model.parts.len())
+            && self.pieces.iter().all(|piece| !piece.is_rule)
+    }
+
     /// Whether this placement ends inside a rule, leaving no fixed position within the part.
     #[must_use]
     pub fn ends_in_rule(&self) -> bool {

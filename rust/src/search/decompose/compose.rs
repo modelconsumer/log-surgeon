@@ -7,10 +7,9 @@
 //! advances the run index but not necessarily the position: two runs can share a rule. A reverse
 //! sweep finds the latest feasible start position of each suffix.
 //!
-//! Enumeration is separated from feasibility (`latest_starts`, checked before enumerating), so that
-//! a shape can be *rejected* cheaply, and only a shape that survives pays for materializing its
-//! decompositions. A [`ComposeBudget`] caps enumeration, so a pathological shape degrades to "no
-//! conclusion" instead of exploding.
+//! Feasibility (`latest_starts`) is separate from enumeration so a shape can be rejected cheaply.
+//! [`Guarantees`] lets enumeration substitute a run or a whole suffix that adds no constraints
+//! before materializing a composition. A [`ComposeBudget`] caps the surviving assignments.
 //!
 //! # Positional identity
 //!
@@ -375,10 +374,6 @@ impl Default for ComposeBudget {
             // shape is far more expensive and can hit its own path timeout. Falling back is only
             // worthwhile when the engine would do something different, not when it would do the
             // same thing slowly.
-            //
-            // The HDFS corpus motivates the size: `*INFO*blk*` against the repeated-classpath
-            // shapes yields ~18 000 distinct interpretations, enumerated in ~2s, where the engine
-            // times out.
             max_compositions: 65_536,
         }
     }
@@ -389,13 +384,13 @@ impl Default for ComposeBudget {
 pub enum Composed {
     /// No assignment of runs to positions exists: the shape cannot match.
     Impossible,
-    /// The complete set of decompositions.
+    /// A set of decompositions covering all matching rows, not necessarily every assignment.
     Compositions(Vec<Composition>),
     /// The budget was exhausted; the caller must not draw a conclusion.
     Unknown,
 }
 
-/// Enumerates every composition of `table`'s placements.
+/// Enumerates a covering set of compositions of `table`'s placements.
 ///
 /// Compositions that assign several runs to one rule are verified against that rule before being
 /// returned: [`PlacementTable`] places a run at a time, and a rule that admits each run separately
@@ -444,18 +439,14 @@ pub fn compose(
         return Composed::Impossible;
     }
 
-    // Then enumerate, walking only states already known to lead to a complete assignment. Pruning
-    // on `reachability` means every branch entered yields at least one composition, so the work is
-    // proportional to the number of compositions rather than to the search space.
+    let guarantees = Guarantees::compute(model, table, query);
     let mut compositions: Vec<Composition> = Vec::new();
-    let mut choices: Vec<usize> = Vec::with_capacity(num_runs);
     if !enumerate(
         model,
         table,
         &latest,
-        0,
-        (0, 0),
-        &mut choices,
+        &guarantees,
+        &mut Vec::with_capacity(num_runs),
         &mut compositions,
         budget,
     ) {
@@ -651,53 +642,110 @@ fn symbolic_value_of(
     value
 }
 
-/// Depth-first enumeration of compositions, pruned by `reachability`.
-///
-/// Returns `false` if the budget was exceeded.
-#[allow(clippy::too_many_arguments)]
+/// Placement indices, not copies: rendering still needs the original attribution and offsets.
+struct Guarantees {
+    /// For each run, placements that require no constraints given their entire reserved span.
+    choices: Vec<Vec<usize>>,
+    /// One choice per run of the longest guaranteed suffix, in query order.
+    suffix: Vec<usize>,
+}
+
+impl Guarantees {
+    fn compute(model: &ShapeModel, table: &PlacementTable, query: &Query<'_>) -> Self {
+        let mut choices = Vec::with_capacity(query.runs.len());
+        let mut suffix = Vec::new();
+        let mut limit = Some((model.parts.len(), 0));
+        for (run, row) in std::iter::zip(&query.runs, &table.placements).rev() {
+            let guaranteed = Vec::from_iter(
+                row.iter()
+                    .enumerate()
+                    .filter_map(|(i, placement)| placement.is_guaranteed(model, run).then_some(i)),
+            );
+            // As with ordinary reachability, the latest start leaves the most room for the
+            // preceding runs. Use reserved ends here: successive proofs must be independent.
+            if let Some(end) = limit {
+                let witness = guaranteed
+                    .iter()
+                    .copied()
+                    .filter(|&i| row[i].reserved_end() <= end)
+                    .max_by_key(|&i| row[i].start());
+                limit = witness.map(|i| {
+                    suffix.push(i);
+                    row[i].start()
+                });
+            }
+            choices.push(guaranteed);
+        }
+        choices.reverse();
+        suffix.reverse();
+        Self { choices, suffix }
+    }
+}
+
+/// Returns `false` on budget exhaustion. Only surviving assignments cost a composition.
 fn enumerate(
     model: &ShapeModel,
     table: &PlacementTable,
     latest: &[Option<Position>],
-    run: usize,
-    position: Position,
+    guarantees: &Guarantees,
     choices: &mut Vec<usize>,
     compositions: &mut Vec<Composition>,
     budget: ComposeBudget,
 ) -> bool {
-    if run == table.placements.len() {
-        if compositions.len() >= budget.max_compositions {
-            return false;
+    let run = choices.len();
+    let remaining = table.placements.len() - run;
+    // An ordinary placement can share the previous rule; a guarantee cannot assume anything
+    // about the part of that value still available. Keep these two cursors distinct.
+    let previous = choices.last().map(|&i| &table.placements[run - 1][i]);
+    let position = previous.map_or((0, 0), Placement::next_available);
+    let free = previous.map_or((0, 0), Placement::reserved_end);
+
+    // A guaranteed suffix adds no constraints to this prefix, so covers every continuation.
+    // This includes the empty suffix at a complete assignment.
+    if let Some(offset) = guarantees.suffix.len().checked_sub(remaining) {
+        let tail = &guarantees.suffix[offset..];
+        if tail
+            .first()
+            .is_none_or(|&i| table.placements[run][i].start() >= free)
+        {
+            if compositions.len() >= budget.max_compositions {
+                return false;
+            }
+            choices.extend_from_slice(tail);
+            compositions.push(build_composition(model, table, choices));
+            choices.truncate(run);
+            return true;
         }
-        compositions.push(build_composition(model, table, choices));
-        return true;
     }
 
+    // Replace any placement that finishes no earlier than the witness: the wildcard before the
+    // next run can absorb the difference. Keep earlier alternatives, including those sharing the
+    // witness's final rule with a subsequent run. Do not assume that straddles are sorted.
+    let row = &table.placements[run];
+    let witness = guarantees.choices[run]
+        .iter()
+        .copied()
+        .filter(|&i| row[i].start() >= free)
+        .min_by_key(|&i| row[i].reserved_end());
     let limit = latest[run + 1].expect("reached a feasible suffix");
-    for (choice, placement) in table.placements[run].iter().enumerate() {
+    for (choice, placement) in row.iter().enumerate() {
         let next = placement.next_available();
         if placement.start() < position || next > limit {
             continue;
         }
+        if witness.is_some_and(|i| i != choice && row[i].reserved_end() <= next) {
+            continue;
+        }
 
         choices.push(choice);
-        let ok: bool = enumerate(
-            model,
-            table,
-            latest,
-            run + 1,
-            next,
-            choices,
-            compositions,
-            budget,
+        let ok = enumerate(
+            model, table, latest, guarantees, choices, compositions, budget,
         );
         choices.pop();
-
         if !ok {
             return false;
         }
     }
-
     true
 }
 
@@ -766,11 +814,8 @@ fn build_composition(model: &ShapeModel, table: &PlacementTable, choices: &[usiz
 /// contains `baab`, which neither `'aa*'` nor `'*aa'` admits; in general the union of the members
 /// is not expressible as one glob. What the merge preserves is what the user can act on -- which
 /// parts the query text lands in, and in what order -- and it keeps one decomposition from being
-/// reported once per offset. The differential test does not fail on it -- its structural comparison
-/// strips wildcards -- but does count it: it is where the engine's values are still strictly
-/// tighter (`*aa*` against `aaa`; see "Known Limitations" in `docs/search-by-log-shapes.md`).
-/// Reporting the group unmerged would be exact but multiplies results; that trade-off is recorded
-/// in `REVIEW-deferred.md` (item 1) if still present.
+/// reported once per offset. Only surviving assignments are merged: a guaranteed completion can
+/// already have selected just one offset, in which case its own padding is retained.
 fn merge_by_padding(compositions: Vec<Composition>) -> Vec<Composition> {
     let mut merged: BTreeMap<Composition, Composition> = BTreeMap::new();
 

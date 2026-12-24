@@ -422,23 +422,50 @@ fn omitted_trailing_variables_leave_a_trailing_wildcard() {
     );
 }
 
-/// Compositions that differ only in *where* text sits inside a static part are one decomposition,
-/// and must be reported once.
 #[test]
-fn compositions_differing_only_in_static_offsets_are_merged() {
-    let spec: ParsingSpec = test_spec();
-    // `aa` at offset 0 (`'aa*'`) or 1 (`'*aa'`): one decomposition.
-    assert_eq!(vec!["'*aa*'"], interpretations_of(&spec, "aaa", "*aa*"));
-    // Three ways to place `a` then `a` in `aaa`.
-    assert_eq!(vec!["'*a*a*'"], interpretations_of(&spec, "aaa", "*a*a*"));
-    // Anchoring pins the offset, so there is nothing to merge.
+fn one_guaranteed_completion_covers_all_offsets_and_parts() {
+    let spec = test_spec();
+    // The latest completion wins, including when there are earlier conditional matches.
+    assert_eq!(vec!["'*aa'"], interpretations_of(&spec, "aaa", "*aa*"));
+    assert_eq!(vec!["'*a*a'"], interpretations_of(&spec, "aaa", "*a*a*"));
     assert_eq!(vec!["'*aa'"], interpretations_of(&spec, "aaa", "*aa"));
     assert_eq!(vec!["'aa*'"], interpretations_of(&spec, "aaa", "aa*"));
-    // Different *parts* are different decompositions, and are kept apart: the first static part
-    // (with `%word%` omitted), the rule, or the last static part.
     assert_eq!(
-        vec!["'*' <word=*> '*x*'", "'*' <word=*x*> '*'", "'*x*'"],
+        vec!["'*' <word=*> '*x'"],
         interpretations_of(&spec, "xx%word%xx", "*x*")
+    );
+    assert!(!composes(&spec, "aaa", "*aa*aa*"));
+}
+
+#[test]
+fn prune_before_charging_the_composition_budget() {
+    let spec = test_spec();
+    let parsed = SearchString::parse("*a*b*a*b*").unwrap();
+    let query = Query::new(&parsed);
+    let fits = RunFitCache::new();
+    // The last case has no guaranteed suffix: only dominance of earlier placements helps.
+    for shape in ["%word% %word% abab", "abab %word%", "aba %word%"] {
+        let model = ShapeModel::new(&spec, shape);
+        let table = PlacementTable::compute(&spec, &model, &query, &fits).unwrap();
+        for max_compositions in [0, 1] {
+            let budget = ComposeBudget { max_compositions };
+            let result = compose(&spec, &model, &table, &query, &fits, budget);
+            if max_compositions == 0 {
+                assert!(matches!(result, Composed::Unknown));
+            } else {
+                assert!(matches!(result, Composed::Compositions(c) if c.len() == 1));
+            }
+        }
+    }
+}
+
+#[test]
+fn earlier_conditional_placements_can_enable_the_following_run() {
+    let spec = test_spec();
+    // Only the first variable can hold `b`. Taking the static `a` would miss `ab a`.
+    assert_eq!(
+        vec!["<word=*a*b*> '*'"],
+        interpretations_of(&spec, "%word% a", "*a*b*")
     );
 }
 

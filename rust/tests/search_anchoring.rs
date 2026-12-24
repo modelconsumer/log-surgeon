@@ -225,9 +225,14 @@ fn unanchored_queries_consume_the_rest_of_the_shape() {
             .expect("one result per shape");
         let expected: Vec<Interpretation> =
             parsed.interpretations_for_log_shape_via_engine(&spec, shape);
-        assert_eq!(
-            expected.iter().map(render).collect::<Vec<_>>(),
-            actual.iter().map(render).collect::<Vec<_>>(),
+        // All runs fit in fixed text. The engine may also enumerate constrained alternatives.
+        assert_eq!(1, actual.len(), "query={query:?}");
+        assert!(expected.contains(&actual[0]), "query={query:?}");
+        assert!(
+            actual[0]
+                .leaf_queries
+                .iter()
+                .all(|leaf| { leaf.is_static_text() || leaf.string_value == "*" }),
             "query={query:?}"
         );
     }

@@ -13,15 +13,13 @@
 //!     characters a rule can emit, and on variables being allowed to match empty; both only widen
 //!     what is accepted, so a rejection is never wrong.
 //! 2. **Composition** ([`placement`] then [`compose`]) -- decides where each of the query's runs
-//!     can sit ([`PlacementTable`]), enumerates the consistent assignments, and renders them as the
-//!     [`crate::search::Interpretation`]s the caller receives. Unlike tier 1 this is **exact**:
-//!     what it reports is what the engine would report, so a wrong value here is a wrong answer
-//!     rather than a loose filter.
+//!     can sit ([`PlacementTable`]), skips assignments covered by guaranteed placements, and
+//!     renders the survivors as [`crate::search::Interpretation`]s. Unlike tier 1 this is **exact**
+//!     on legal rows, not necessarily identical to the engine's list of decompositions.
 //!
-//! [`run_fit`] underpins both by answering "how can this run sit inside this rule?" for one
-//! `(rule, run)` pair. It is not an approximation -- it simulates the rule via
-//! [`crate::search::SearchString::search_by_name`] -- and is cached because a corpus mentions few
-//! distinct rules relative to the number of references to them.
+//! [`run_fit`] answers "how can this piece sit inside this rule?" using the rule automata. Its
+//! answers are cached because a corpus mentions few distinct rules relative to the number of
+//! references to them.
 //!
 //! Every budget in here degrades to "no conclusion" rather than to a wrong answer; the caller then
 //! falls back to the engine. See `docs/search-by-log-shapes.md` for the full design.

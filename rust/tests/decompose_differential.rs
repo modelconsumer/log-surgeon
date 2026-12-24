@@ -6,7 +6,8 @@
 //!
 //! - **Soundness**: a shape the rejection tier discards must produce no engine match, so filtering
 //!     can never drop a real result. This is the property the search path depends on.
-//! - **Transparency**: the public entry point must return exactly what the engine alone would.
+//! - **Coverage**: every engine alternative must be covered by a retained alternative on this
+//!     corpus. `search_rows` independently checks both directions on concrete legal rows.
 //! - **No tighter than the engine**: where both report the same decomposition, every capture value
 //!     composition reports must glob-contain the engine's, so tightening a capture's padding never
 //!     drops a match.
@@ -244,6 +245,27 @@ fn without_vacuous_text(interpretation: &Interpretation) -> Vec<String> {
     )
 }
 
+/// Static leaves describe fixed text. A missing trailing capture has the same effect as `*`,
+/// but every interior capture counts, even when its name repeats or its predicate is vacuous.
+fn covers_row_predicates(general: &Interpretation, specific: &Interpretation) -> bool {
+    let mut theirs = specific
+        .leaf_queries
+        .iter()
+        .filter(|leaf| !leaf.is_static_text());
+    general
+        .leaf_queries
+        .iter()
+        .filter(|leaf| !leaf.is_static_text())
+        .all(|ours| {
+            let next = theirs.next();
+            next.is_none_or(|leaf| leaf.fully_qualified_name == ours.fully_qualified_name)
+                && glob_contains(
+                    &ours.string_value,
+                    next.map_or("*", |leaf| &leaf.string_value),
+                )
+        })
+}
+
 #[test]
 fn decompose_never_drops_a_match() {
     let spec: ParsingSpec = test_spec();
@@ -284,20 +306,25 @@ fn decompose_never_drops_a_match() {
 				 engine={expected:?}\n  actual={actual:?}"
             );
 
-            // The decompositions must agree on *structure*: which rule instances are constrained,
-            // and by which characters. Wildcard placement within a value is compared separately
-            // below, since the engine tightens some values that composition leaves loose.
-            let expected_set: BTreeSet<Vec<String>> =
-                BTreeSet::from_iter(expected.iter().map(structure_of));
-            let actual_set: BTreeSet<Vec<String>> =
-                BTreeSet::from_iter(actual.iter().map(structure_of));
-            assert_eq!(
-                expected_set, actual_set,
-                "decompose changed the decompositions: shape={shape:?} query={query_text:?}\n  \
-				 engine={expected:?}\n  actual={actual:?}"
-            );
+            // These fixtures have no universal rule pieces to erase. Each survivor must be an
+            // engine decomposition, but several engine paths can be covered by one survivor.
+            let expected_set = BTreeSet::from_iter(expected.iter().map(structure_of));
+            for composed in &actual {
+                assert!(
+                    expected_set.contains(&structure_of(composed)),
+                    "unexpected {composed:?}: shape={shape:?} query={query_text:?}"
+                );
+            }
+            for engine in &expected {
+                assert!(
+                    actual
+                        .iter()
+                        .any(|ours| covers_row_predicates(ours, engine)),
+                    "uncovered {engine:?}: shape={shape:?} query={query_text:?} actual={actual:?}"
+                );
+            }
 
-            // Record where the engine is strictly tighter, so the gap stays visible and measured.
+            // Count rendering differences, including alternative assignments pruned by dominance.
             let expected_exact: BTreeSet<Vec<String>> =
                 BTreeSet::from_iter(expected.iter().map(without_vacuous_text));
             let actual_exact: BTreeSet<Vec<String>> =
@@ -355,7 +382,7 @@ fn decompose_never_drops_a_match() {
     println!(
         "checked {checked} (query, shape) pairs: {engine_matched} matched the engine, \
 		 {rejected} rejected by the prefilter ({kept} kept), \
-		 {differing} where the engine's values are strictly tighter"
+		 {differing} with different renderings"
     );
     assert!(
         0 < rejected,
