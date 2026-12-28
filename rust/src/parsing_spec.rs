@@ -103,6 +103,7 @@ impl ParsingSpecBuilder {
             delimiters.push('\n');
         }
         self.delimiters = delimiters;
+        self.maybe_cached_dfa = None;
         self
     }
 
@@ -159,6 +160,7 @@ impl ParsingSpecBuilder {
 
         rules.push((name, regex));
 
+        self.maybe_cached_dfa = None;
         Ok(self)
     }
 
@@ -208,6 +210,7 @@ impl ParsingSpecBuilder {
         self.placeholders.push(new);
         self.placeholder_indices.insert(name, idx);
 
+        self.maybe_cached_dfa = None;
         Ok(self)
     }
 
@@ -273,6 +276,7 @@ impl ParsingSpecBuilder {
             nfa,
         }));
 
+        self.maybe_cached_dfa = None;
         Ok(self)
     }
 

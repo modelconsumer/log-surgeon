@@ -17,6 +17,26 @@ fn non_ascii_definition_round_trips() {
 }
 
 #[test]
+fn mutating_loaded_builder_invalidates_cached_dfa() {
+    let mut original_builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
+    original_builder.add_rule("a", "^a$").unwrap();
+    let definition: String = original_builder.build().to_parsing_spec_definition();
+    assert!(definition.contains("==="));
+
+    let mut builder: ParsingSpecBuilder =
+        ParsingSpecBuilder::from_parsing_spec_definition(&definition).unwrap();
+    assert!(builder.maybe_cached_dfa.is_some());
+    builder.add_rule("b", "^b$").unwrap();
+    assert!(builder.maybe_cached_dfa.is_none());
+
+    let spec: Arc<ParsingSpec> = Arc::new(builder.build());
+    let mut parser: Parser = spec.create_parser();
+    let event: LogEvent<'_> = parser.next_event("b", &mut 0).unwrap();
+    assert_eq!(event.all_matches.len(), 1);
+    assert_eq!(&*spec[event.all_matches[0].rule_idx].name, "b");
+}
+
+#[test]
 fn duplicate_placeholder_does_not_mutate() {
     let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
     let old: Regex = Regex::from_pattern("a").unwrap();
