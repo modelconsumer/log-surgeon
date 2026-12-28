@@ -9,23 +9,21 @@
 //! composition path, and the engine together.
 
 use log_surgeon::parsing_spec::ParsingSpec;
-use log_surgeon::parsing_spec::ParsingSpecBuilder;
 use log_surgeon::search::Interpretation;
 use log_surgeon::search::SearchString;
+use log_surgeon::spec;
 
 fn test_spec() -> ParsingSpec {
-    let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
-    for (name, pattern) in [
-        ("level", "TRACE|DEBUG|INFO|WARN|ERROR|FATAL"),
-        ("word", "[a-zA-Z]+"),
-        ("digits", "[0-9]+"),
-        // The rule cannot match empty (the spec builder forbids that), but the `pad` capture can,
-        // so `%optional.pad%` is a variable that can stand aside entirely.
-        ("optional", r"<(?<pad>[!?]*)>"),
-    ] {
-        builder.add_rule(name, pattern).unwrap();
+    spec! {
+        r#"
+        level: "TRACE|DEBUG|INFO|WARN|ERROR|FATAL"
+        word: "[a-zA-Z]+"
+        digits: "[0-9]+"
+        # The rule cannot match empty (the spec builder forbids that), but the `pad` capture can,
+        # so `%optional.pad%` is a variable that can stand aside entirely.
+        optional: "<(?<pad>[!?]*)>"
+        "#
     }
-    builder.build()
 }
 
 fn search(spec: &ParsingSpec, query: &str, shape: &str) -> Vec<Interpretation> {

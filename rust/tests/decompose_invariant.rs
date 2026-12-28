@@ -8,6 +8,7 @@ use log_surgeon::search::decompose::Query;
 use log_surgeon::search::decompose::RunFitCache;
 use log_surgeon::search::decompose::ShapeModel;
 use log_surgeon::search::decompose::compose;
+use log_surgeon::spec;
 
 const LOG_SHAPES: &[&str] = include!("../log_shapes.rs");
 
@@ -141,9 +142,7 @@ fn benchmark_shape_search() {
     measure(&spec, LOG_SHAPES, "*INFO*", 9);
     measure(&spec, LOG_SHAPES, "*INFO*blk*", 3);
 
-    let mut builder = ParsingSpecBuilder::new();
-    builder.add_rule("x", "[ab]+").unwrap();
-    let spec = builder.build();
+    let spec: ParsingSpec = spec! { "x: \"[ab]+\"\n" };
     measure(&spec, &["%x%%x%"], &"a".repeat(160), 7);
     let shape = format!("ababab {}", "%x% ".repeat(14));
     measure(&spec, &[&shape], "*a*b*a*b*a*b*", 3);

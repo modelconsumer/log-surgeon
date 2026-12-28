@@ -1,11 +1,10 @@
 use super::*;
-use crate::parsing_spec::ParsingSpecBuilder;
 
 /// An empty shape has no parts to truncate. The fallback path must start from the empty-string
 /// automaton, not subtract one from an empty part list.
 #[test]
 fn truncated_automaton_of_empty_shape_is_epsilon() {
-    let spec: ParsingSpec = ParsingSpecBuilder::new().build();
+    let spec: ParsingSpec = spec! { "" };
     let model: ShapeModel = ShapeModel::new(&spec, "");
     let shape: SearchString = SearchString::parse("*").unwrap();
     let query: Query<'_> = Query::new(&shape);
@@ -18,10 +17,12 @@ fn truncated_automaton_of_empty_shape_is_epsilon() {
 
 #[test]
 fn placement_caps_do_not_hide_whole_table_matches() {
-    let mut builder = ParsingSpecBuilder::new();
-    builder.add_rule("x", "[ab]+").unwrap();
-    builder.add_rule("fixed", "ab+").unwrap();
-    let spec = builder.build();
+    let spec: ParsingSpec = spec! {
+        r#"
+        x: "[ab]+"
+        fixed: "ab+"
+        "#
+    };
     // Hit both the placement count cap and the unpinned split cap. A failed proof on either
     // large shape could send the engine into its path timeout.
     for (shape, text) in [
@@ -48,12 +49,11 @@ fn placement_caps_do_not_hide_whole_table_matches() {
 
 #[test]
 fn search_email() {
-    let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
-    builder
-        .add_rule("email", r"(?<user>\w+)@((?<parts>\w+)\.)+(?<tld>\w+)")
-        .unwrap();
-
-    let spec: ParsingSpec = builder.build();
+    let spec: ParsingSpec = spec! {
+        r#"
+        email: "(?<user>\w+)@((?<parts>\w+)\.)+(?<tld>\w+)"
+        "#
+    };
 
     {
         let interpretations: Vec<Interpretation> =
@@ -68,12 +68,11 @@ fn search_email() {
 
 #[test]
 fn search_block_id() {
-    let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
-    builder
-        .add_rule("block_id", r"blk_(?<blockNum>[0-9]+)_(?<genStamp>[0-9]+)")
-        .unwrap();
-
-    let spec: ParsingSpec = builder.build();
+    let spec: ParsingSpec = spec! {
+        r#"
+        block_id: "blk_(?<blockNum>[0-9]+)_(?<genStamp>[0-9]+)"
+        "#
+    };
 
     {
         let interpretations: Vec<Interpretation> =
@@ -432,12 +431,11 @@ fn dedup_covered_matches_comparing_every_pair() {
 
 #[test]
 fn full_log_search() {
-    let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
-    builder
-        .add_rule("email", r"(?<user>\w+)@((?<parts>\w+)\.)+(?<tld>\w+)")
-        .unwrap();
-
-    let spec: ParsingSpec = builder.build();
+    let spec: ParsingSpec = spec! {
+        r#"
+        email: "(?<user>\w+)@((?<parts>\w+)\.)+(?<tld>\w+)"
+        "#
+    };
 
     let interpretations: Vec<Interpretation> =
         do_full_search(&spec, "a@com*", "hello a@com.example");

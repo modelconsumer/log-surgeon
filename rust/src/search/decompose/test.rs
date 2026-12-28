@@ -1,5 +1,4 @@
 use super::*;
-use crate::parsing_spec::ParsingSpecBuilder;
 
 fn charset_for_pattern(pattern: &str) -> Charset {
     let regex: Regex = Regex::from_pattern_with_placeholders(pattern, &mut ()).unwrap();
@@ -145,10 +144,12 @@ fn union_of_charsets() {
 
 #[test]
 fn charset_for_name_resolves_rules() {
-    let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
-    builder.add_rule("digits", "[0-9]+").unwrap();
-    builder.add_rule("blockID", r"blk_(?<num>[0-9]+)").unwrap();
-    let spec: ParsingSpec = builder.build();
+    let spec: ParsingSpec = spec! {
+        r#"
+        digits: "[0-9]+"
+        blockID: "blk_(?<num>[0-9]+)"
+        "#
+    };
 
     assert_contains_exactly(&charset_for_name(&spec, "digits"), "0123456789");
     assert_contains_exactly(&charset_for_name(&spec, "blockID"), "_bkl0123456789");
@@ -158,7 +159,7 @@ fn charset_for_name_resolves_rules() {
 
 #[test]
 fn charset_for_unknown_name_is_universal() {
-    let spec: ParsingSpec = ParsingSpecBuilder::new().build();
+    let spec: ParsingSpec = spec! { "" };
     // Never prune on a rule we could not resolve.
     assert!(charset_for_name(&spec, "nonexistent").is_universal());
 }

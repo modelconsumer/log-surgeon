@@ -9,20 +9,18 @@
 //! must reproduce, which placement and composition already handle.
 
 use log_surgeon::parsing_spec::ParsingSpec;
-use log_surgeon::parsing_spec::ParsingSpecBuilder;
 use log_surgeon::search::Interpretation;
 use log_surgeon::search::SearchString;
+use log_surgeon::spec;
 
 fn test_spec() -> ParsingSpec {
-    let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
-    for (name, pattern) in [
-        ("word", "[a-zA-Z]+"),
-        ("digits", "[0-9]+"),
-        ("blockID", r"blk_(?<num>[0-9]+)_(?<gen>[0-9]+)"),
-    ] {
-        builder.add_rule(name, pattern).unwrap();
+    spec! {
+        r#"
+        word: "[a-zA-Z]+"
+        digits: "[0-9]+"
+        blockID: "blk_(?<num>[0-9]+)_(?<gen>[0-9]+)"
+        "#
     }
-    builder.build()
 }
 
 fn search(spec: &ParsingSpec, query: &str, shape: &str) -> Vec<Interpretation> {

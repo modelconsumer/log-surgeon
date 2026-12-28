@@ -1,11 +1,12 @@
 use super::*;
-use crate::parsing_spec::ParsingSpecBuilder;
 
 fn test_spec() -> ParsingSpec {
-    let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
-    builder.add_rule("word", "[a-zA-Z]+").unwrap();
-    builder.add_rule("digits", "[0-9]+").unwrap();
-    builder.build()
+    spec! {
+        r#"
+        word: "[a-zA-Z]+"
+        digits: "[0-9]+"
+        "#
+    }
 }
 
 #[test]

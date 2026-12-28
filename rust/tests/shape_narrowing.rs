@@ -18,25 +18,23 @@
 use log_surgeon::nfa::Tnfa;
 use log_surgeon::parsing_spec::LogShapeFragment;
 use log_surgeon::parsing_spec::ParsingSpec;
-use log_surgeon::parsing_spec::ParsingSpecBuilder;
 use log_surgeon::search::Interpretation;
 use log_surgeon::search::SearchString;
 use log_surgeon::search::decompose::PlacementTable;
 use log_surgeon::search::decompose::Query;
 use log_surgeon::search::decompose::RunFitCache;
 use log_surgeon::search::decompose::ShapeModel;
+use log_surgeon::spec;
 
 fn test_spec() -> ParsingSpec {
-    let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
-    for (name, pattern) in [
-        ("level", "TRACE|DEBUG|INFO|WARN|ERROR|FATAL"),
-        ("word", "[a-zA-Z]+"),
-        ("digits", "[0-9]+"),
-        ("blockID", r"blk_(?<num>[0-9]+)_(?<gen>[0-9]+)"),
-    ] {
-        builder.add_rule(name, pattern).unwrap();
+    spec! {
+        r#"
+        level: "TRACE|DEBUG|INFO|WARN|ERROR|FATAL"
+        word: "[a-zA-Z]+"
+        digits: "[0-9]+"
+        blockID: "blk_(?<num>[0-9]+)_(?<gen>[0-9]+)"
+        "#
     }
-    builder.build()
 }
 
 fn render(interpretation: &Interpretation) -> String {

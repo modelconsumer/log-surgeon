@@ -1,9 +1,10 @@
 //! Check the rows selected by `search_by_log_shapes`, independently of how the query is split.
 //! A predicate guaranteed by a variable's language can disappear without changing any legal row.
 
-use log_surgeon::parsing_spec::ParsingSpecBuilder;
+use log_surgeon::parsing_spec::ParsingSpec;
 use log_surgeon::search::Interpretation;
 use log_surgeon::search::SearchString;
+use log_surgeon::spec;
 
 /// The fixtures are tiny and ASCII, so we can try every length for each wildcard directly.
 fn glob_matches(pattern: &[u8], text: &[u8]) -> bool {
@@ -76,19 +77,19 @@ fn queries() -> impl Iterator<Item = String> {
 
 #[test]
 fn leaf_predicates_select_exactly_the_matching_messages() {
-    let mut builder = ParsingSpecBuilder::new();
-    // Only the capture may be nullable, not the whole rule.
-    builder
-        .add_rule("optional", "z(?<v>(a|b|aa|aba)?)")
-        .unwrap();
-    // Both definitions of `shared` guarantee `ab`. Only the first of `mixed` guarantees an initial
-    // `a`, so treating that prefix as unconditional would select extra rows.
-    builder.add_rule("shared", "ab|aab").unwrap();
-    builder.add_rule("shared", "abb|abab").unwrap();
-    builder.add_rule("mixed", "a|aa").unwrap();
-    builder.add_rule("mixed", "b|ba").unwrap();
-    builder.add_rule("symbol", r"\*|\\|a|\*\\").unwrap();
-    let spec = builder.build();
+    let spec: ParsingSpec = spec! {
+        r#"
+        # Only the capture may be nullable, not the whole rule.
+        optional: "z(?<v>(a|b|aa|aba)?)"
+        # Both definitions of `shared` guarantee `ab`. Only the first of `mixed` guarantees an
+        # initial `a`, so treating that prefix as unconditional would select extra rows.
+        shared: "ab|aab"
+        shared: "abb|abab"
+        mixed: "a|aa"
+        mixed: "b|ba"
+        symbol: "\*|\\|a|\*\\"
+        "#
+    };
 
     let shapes = [
         "%optional.v%%optional.v%",

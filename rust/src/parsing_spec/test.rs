@@ -9,7 +9,9 @@ fn non_ascii_definition_round_trips() {
         "cyrillic: \"\\u{0434}+\"\n",
         "emoji: \"[\\u{01f600}-\\u{01f64f}]+\"\n",
     );
-    let spec: ParsingSpec = crate::spec! { definition };
+    let spec: ParsingSpec = ParsingSpecBuilder::from_parsing_spec_definition(definition)
+        .unwrap()
+        .build();
     let roundtrip: String = spec.to_parsing_spec_definition();
     ParsingSpecBuilder::from_parsing_spec_definition(&roundtrip).unwrap();
 }
