@@ -185,7 +185,8 @@ impl ParsingSpecBuilder {
                                     new,
                                 },
                             },
-                            ParsingSpecError::Encoding { .. } => {
+                            ParsingSpecError::DuplicateEncoding { .. }
+                            | ParsingSpecError::EncodingWithCaptures(_) => {
                                 unreachable!("add_placeholder cannot return an encoding error");
                             },
                         })?;

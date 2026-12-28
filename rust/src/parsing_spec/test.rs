@@ -33,7 +33,9 @@ fn duplicate_placeholder_does_not_mutate() {
             assert_eq!(err_new, new);
         },
         ParsingSpecError::Regex(_) => panic!("expected placeholder error"),
-        ParsingSpecError::Encoding { .. } => panic!("expected placeholder error"),
+        ParsingSpecError::DuplicateEncoding { .. } | ParsingSpecError::EncodingWithCaptures(_) => {
+            panic!("expected placeholder error");
+        },
     }
 
     let spec: ParsingSpec = builder.build();
@@ -48,7 +50,7 @@ fn duplicate_encoding_does_not_mutate() {
 
     let err: ParsingSpecError = builder.add_encoding("e", "b").unwrap_err();
     match err {
-        ParsingSpecError::Encoding { old, new } => {
+        ParsingSpecError::DuplicateEncoding { old, new } => {
             assert_eq!(old.regex.to_pattern(), "a");
             assert_eq!(new.to_pattern(), "b");
         },
@@ -58,6 +60,21 @@ fn duplicate_encoding_does_not_mutate() {
     let spec: ParsingSpec = builder.build();
     assert_eq!(spec.encodings.len(), 1);
     assert_eq!(spec.encodings[0].regex.to_pattern(), "a");
+}
+
+#[test]
+fn encoding_with_captures_does_not_mutate() {
+    let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
+    let err: ParsingSpecError = builder.add_encoding("e", "(?<x>[0-9]+)").unwrap_err();
+    match err {
+        ParsingSpecError::EncodingWithCaptures(regex) => {
+            assert_eq!(regex.to_pattern(), "(?<x>[0-9]+)");
+        },
+        _ => panic!("expected capture error"),
+    }
+
+    let spec: ParsingSpec = builder.build();
+    assert!(spec.encodings.is_empty());
 }
 
 #[test]

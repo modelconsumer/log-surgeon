@@ -51,7 +51,8 @@ pub static BLANK: ParsingSpec = ParsingSpec {
 pub enum ParsingSpecError {
     Regex(RegexError),
     Placeholder { old: Regex, new: Regex },
-    Encoding { old: Arc<Encoding>, new: Regex },
+    DuplicateEncoding { old: Arc<Encoding>, new: Regex },
+    EncodingWithCaptures(Regex),
 }
 
 impl From<RegexError> for ParsingSpecError {
@@ -210,11 +211,15 @@ impl ParsingSpecBuilder {
         Ok(self)
     }
 
+    /// Adds an encoding pattern to the Parsing Specification. Encodings are assumed to be fixed and
+    /// always added in the same order.
+    ///
     /// # Errors
     ///
-    /// Returns [`ParsingSpecError::Regex`] if `regex` cannot be converted into a [`Regex`], or
-    /// [`ParsingSpecError::Encoding`] if `name` is already defined. A duplicate does not modify the
-    /// builder.
+    /// Returns [`ParsingSpecError::Regex`] if `regex` cannot be converted into a [`Regex`],
+    /// [`ParsingSpecError::DuplicateEncoding`] if `name` is already defined, or
+    /// [`ParsingSpecError::EncodingWithCaptures`] if `regex` contains captures. An error does not
+    /// modify the builder.
     ///
     /// # Type Parameters
     ///
@@ -225,7 +230,10 @@ impl ParsingSpecBuilder {
     ///   contained placeholders; i.e. it cannot contain other placeholders. If placeholder
     ///   expansion is required, manually parse with [`Regex::from_pattern_with_placeholders`].
     ///
+    /// # Panics
+    ///
     /// Panics if `name` is empty.
+    ///
     pub fn add_encoding<LikeString, LikeRegex>(
         &mut self,
         name: LikeString,
@@ -242,10 +250,14 @@ impl ParsingSpecBuilder {
         let regex: Regex = regex.try_into().map_err(RegexError::from)?;
 
         if let Some(other) = self.encodings.iter().find(|other| other.name == name) {
-            return Err(ParsingSpecError::Encoding {
+            return Err(ParsingSpecError::DuplicateEncoding {
                 old: other.clone(),
                 new: regex,
             });
+        }
+
+        if regex.contains_capture() {
+            return Err(ParsingSpecError::EncodingWithCaptures(regex));
         }
 
         let idx: NonZero<u16> = u16::try_from(self.encodings.len())

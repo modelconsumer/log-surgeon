@@ -135,6 +135,19 @@ fn intersect_with_no_common_language() {
 }
 
 #[test]
+fn rhs_tags_are_treated_as_spontaneous() {
+    let lhs: Tnfa = for_pattern("(?<a>ab)cd");
+    let rhs: Tnfa = for_pattern("(?<b>a)b(?<c>cd)");
+    let intersection: Tnfa = lhs
+        .intersect::<false>(&rhs)
+        .expect("the patterns have a common string");
+
+    assert!(matches(&intersection, "abcd"));
+    assert!(!matches(&intersection, "abc"));
+    assert_eq!(intersection.tags(), lhs.tags());
+}
+
+#[test]
 fn epsilon_intersection_has_empty_accepting_path() {
     let intersection: Tnfa = Tnfa::epsilon()
         .intersect::<false>(&Tnfa::epsilon())

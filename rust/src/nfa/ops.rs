@@ -96,10 +96,8 @@ impl Tnfa {
     ///     - If `a -> b` is a spontaneous transition, then there is an spontaneous transition edge
     ///         in the intersection `(a, u) -> (b, u)`, and vice versa for `u -> v`.
     ///     - If `a -> b` is a tagged transition, then there is a tagged transition edge in the
-    ///         intersection `(a, u) -> (b, u)` for the corresponding tag.
-    ///
-    /// In particular, `other` should not contain tagged transitions, and this function will panic
-    /// if so.
+    ///         intersection `(a, u) -> (b, u)` for the corresponding tag. **Tagged transitions in
+    ///         `other` are treated as spontaneous transitions and their tags are ignored.**
     ///
     /// Only reachable state pairs are considered/created, and this function also filters out
     /// states/paths that cannot lead to an accepting state.
@@ -176,9 +174,6 @@ impl Tnfa {
             };
 
             match (&pair.state1().transitions, &pair.state2().transitions) {
-                (_, Transitions::Tagged { .. }) => {
-                    panic!("the right hand side of `Tnfa::intersect` should not contain tags");
-                },
                 (
                     Transitions::Tagged {
                         tag,
@@ -211,40 +206,48 @@ impl Tnfa {
                             .collect::<Vec<_>>(),
                     );
                 },
-                (_, Transitions::Spontaneous(transitions2)) => {
-                    intersection[state].transitions = Transitions::Spontaneous(
-                        transitions2
-                            .iter()
-                            .map(|&target2| {
+                (Transitions::Interval(transitions1), transitions2) => {
+                    if let Transitions::Interval(transitions2) = transitions2 {
+                        let mut combined: IntervalTree<u32, NfaIdx> = IntervalTree::new();
+                        for (interval1, &target1) in transitions1.iter() {
+                            for (interval2, &target2) in transitions2.iter() {
+                                let Some(mut overlap): Option<Interval<u32>> =
+                                    interval1.overlap(&interval2)
+                                else {
+                                    continue;
+                                };
                                 let next: NfaIdx = lookup_state(
-                                    StatePair::new(self, other, pair.states.0, target2),
+                                    StatePair::new(self, other, target1, target2),
                                     &mut intersection,
                                 );
-                                next
+                                if FOR_SEARCH && (interval2.start() != interval2.end()) {
+                                    overlap = Interval::new(0, u32::MAX);
+                                }
+                                combined.insert(overlap, next, PolicyUnique);
+                            }
+                        }
+                        intersection[state].transitions = Transitions::Interval(combined);
+                        continue;
+                    }
+                    // `other` is taking a non-consuming step. Its tags belong to `other`
+                    // and have no meaning in the intersection, so treat a tagged transition
+                    // as spontaneous.
+                    let targets2: &[NfaIdx] = match transitions2 {
+                        Transitions::Spontaneous(targets2) => targets2,
+                        Transitions::Tagged { target, .. } => std::slice::from_ref(target),
+                        Transitions::Interval(_) => unreachable!(),
+                    };
+                    intersection[state].transitions = Transitions::Spontaneous(
+                        targets2
+                            .iter()
+                            .map(|&target2| {
+                                lookup_state(
+                                    StatePair::new(self, other, pair.states.0, target2),
+                                    &mut intersection,
+                                )
                             })
                             .collect::<Vec<_>>(),
                     );
-                },
-                (Transitions::Interval(transitions1), Transitions::Interval(transitions2)) => {
-                    let mut combined: IntervalTree<u32, NfaIdx> = IntervalTree::new();
-                    for (interval1, &target1) in transitions1.iter() {
-                        for (interval2, &target2) in transitions2.iter() {
-                            let Some(mut overlap): Option<Interval<u32>> =
-                                interval1.overlap(&interval2)
-                            else {
-                                continue;
-                            };
-                            let next: NfaIdx = lookup_state(
-                                StatePair::new(self, other, target1, target2),
-                                &mut intersection,
-                            );
-                            if FOR_SEARCH && (interval2.start() != interval2.end()) {
-                                overlap = Interval::new(0, u32::MAX);
-                            }
-                            combined.insert(overlap, next, PolicyUnique);
-                        }
-                    }
-                    intersection[state].transitions = Transitions::Interval(combined);
                 },
             }
         }
