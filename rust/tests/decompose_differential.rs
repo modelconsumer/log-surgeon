@@ -245,8 +245,8 @@ fn without_vacuous_text(interpretation: &Interpretation) -> Vec<String> {
     )
 }
 
-/// Static leaves describe fixed text. A missing trailing capture has the same effect as `*`,
-/// but every interior capture counts, even when its name repeats or its predicate is vacuous.
+/// Static leaves describe fixed text. A missing trailing capture has the same effect as `*`, but
+/// every interior capture counts, even when its name repeats or its predicate is vacuous.
 fn covers_row_predicates(general: &Interpretation, specific: &Interpretation) -> bool {
     let mut theirs = specific
         .leaf_queries
@@ -317,8 +317,8 @@ fn decompose_never_drops_a_match() {
 				 engine={expected:?}\n  actual={actual:?}"
             );
 
-            // Check both directions. A survivor may cover several engine alternatives, but must
-            // not introduce any new rows. These fixtures need no collective coverage proofs.
+            // Check both directions. A survivor may cover several engine alternatives, but must not
+            // introduce any new rows. These fixtures need no collective coverage proofs.
             for composed in &actual {
                 assert!(
                     expected

@@ -32,9 +32,9 @@
 //! text and is guaranteed. Of its available occurrences in that part, only one can survive
 //! dominance: either the suffix is completed directly or an earlier finish covers later ones.
 //!
-//! References *after* the last attributed part are omitted when the query is not anchored at
-//! the end: its trailing wildcard leaves them unconstrained, so they add nothing. Their static text
-//! is still reported, since that is where the trailing wildcard applies; if the rendering ends in
+//! References *after* the last attributed part are omitted when the query is not anchored at the
+//! end: its trailing wildcard leaves them unconstrained, so they add nothing. Their static text is
+//! still reported, since that is where the trailing wildcard applies; if the rendering ends in
 //! static text, that value gets a trailing `*` for them.
 
 #[cfg(test)]
@@ -268,9 +268,9 @@ impl Composition {
             }
         }
 
-        // Merge consecutive static parts as they are rendered, since
-        // [`Interpretation::invariants`] forbids two static sub-queries in a row. A capture is
-        // never merged: its position is what identifies which rule reference it is.
+        // Merge consecutive static parts as they are rendered, since [`Interpretation::invariants`]
+        // forbids two static sub-queries in a row. A capture is never merged: its position is what
+        // identifies which rule reference it is.
         //
         // The only way two static parts are adjacent is a genuinely-adjacent pair (`a%%b` escapes a
         // `%` as text): each value glob-matches its own text exactly, so the concatenation
@@ -706,14 +706,14 @@ fn enumerate(
 ) -> bool {
     let run = choices.len();
     let remaining = table.placements.len() - run;
-    // An ordinary placement can share the previous rule; a guarantee cannot assume anything
-    // about the part of that value still available. Keep these two cursors distinct.
+    // An ordinary placement can share the previous rule; a guarantee cannot assume anything about
+    // the part of that value still available. Keep these two cursors distinct.
     let previous = choices.last().map(|&i| &table.placements[run - 1][i]);
     let position = previous.map_or((0, 0), Placement::next_available);
     let free = previous.map_or((0, 0), Placement::reserved_end);
 
-    // A guaranteed suffix adds no constraints to this prefix, so covers every continuation.
-    // This includes the empty suffix at a complete assignment.
+    // A guaranteed suffix adds no constraints to this prefix, so covers every continuation. This
+    // includes the empty suffix at a complete assignment.
     if let Some(offset) = guarantees.suffix.len().checked_sub(remaining) {
         let tail = &guarantees.suffix[offset..];
         let start = tail.first().map(|&i| table.placements[run][i].start());
@@ -730,8 +730,8 @@ fn enumerate(
         }
     }
 
-    // Replace any placement that finishes no earlier than the witness: the wildcard before the
-    // next run can absorb the difference. Keep earlier alternatives, including those sharing the
+    // Replace any placement that finishes no earlier than the witness: the wildcard before the next
+    // run can absorb the difference. Keep earlier alternatives, including those sharing the
     // witness's final rule with a subsequent run. Do not assume that straddles are sorted.
     let row = &table.placements[run];
     let witness = guarantees.choices[run]
@@ -746,8 +746,8 @@ fn enumerate(
             continue;
         }
 
-        // An alternative finishing earlier is useful only when the very next run actually uses
-        // that extra room. Otherwise the witness can still replace it. The bound lasts one step.
+        // An alternative finishing earlier is useful only when the very next run actually uses that
+        // extra room. Otherwise the witness can still replace it. The bound lasts one step.
         let mut next_bound = (model.parts.len(), 0);
         if let Some(i) = witness
             && i != choice

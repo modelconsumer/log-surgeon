@@ -311,8 +311,8 @@ impl Tdfa {
     ///
     /// # Type Parameters
     ///
-    /// * `WITH_TAGS` - Whether to build a capturing TDFA with tags and registers;
-    ///   when false, this is just the classical NFA to DFA construction.
+    /// * `WITH_TAGS` - Whether to build a capturing TDFA with tags and registers; when false, this
+    ///   is just the classical NFA to DFA construction.
     pub fn determinization<const WITH_TAGS: bool>(nfa: &Tnfa) -> Self {
         let tags: Vec<CaptureTag> = if WITH_TAGS {
             nfa.tags().iter().cloned().collect::<Vec<_>>()
@@ -544,8 +544,8 @@ impl Tdfa {
     ///
     /// # Type Parameters
     ///
-    /// * `WITH_TAGS` - Whether the enclosing determinization is tracking capture tags;
-    ///   when false, tagged transitions are treated as ordinary epsilon transitions.
+    /// * `WITH_TAGS` - Whether the enclosing determinization is tracking capture tags; when false,
+    ///   tagged transitions are treated as ordinary epsilon transitions.
     fn epsilon_closure<const WITH_TAGS: bool>(
         nfa: &Tnfa,
         configurations: &Vec<(Configuration, Vec<(CaptureTag, SymbolicPosition)>)>,
@@ -918,8 +918,8 @@ impl Tdfa {
             }
         }
 
-        // The first partition is still [0]: refinement only appends new partitions and cannot
-        // split a singleton.
+        // The first partition is still [0]: refinement only appends new partitions and cannot split
+        // a singleton.
         Vec::from_iter(
             (0..starts.len()).map(|p| Vec::from_iter(members[starts[p]..ends[p]].iter().copied())),
         )

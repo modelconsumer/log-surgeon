@@ -218,8 +218,8 @@ impl PlacementTable {
     ///
     /// Returns `None` if the table would be **incomplete** because a resource cap was exceeded --
     /// either too many placements for one run, or too long a run between back-to-back rules. The
-    /// caller then needs an independent proof or the engine. An empty placement list for a run is
-    /// a real answer: the shape cannot match.
+    /// caller then needs an independent proof or the engine. An empty placement list for a run is a
+    /// real answer: the shape cannot match.
     #[must_use]
     pub fn compute(
         spec: &ParsingSpec,
@@ -241,10 +241,10 @@ impl PlacementTable {
             let run_finder: memchr::memmem::Finder<'_> =
                 memchr::memmem::Finder::new(run.text.as_bytes());
 
-            // A shape often repeats the same variable hundreds of times. Fit checks depend only
-            // on the rule name, the piece and its pinning, so compute them once per distinct name
-            // for this run rather than once per reference. Both maps are filled lazily: a name
-            // only pays for a check when an occurrence of it actually reaches that check.
+            // A shape often repeats the same variable hundreds of times. Fit checks depend only on
+            // the rule name, the piece and its pinning, so compute them once per distinct name for
+            // this run rather than once per reference. Both maps are filled lazily: a name only
+            // pays for a check when an occurrence of it actually reaches that check.
             let mut whole_fits: FxHashMap<&str, bool> = FxHashMap::default();
             let mut prefix_fits: FxHashMap<&str, Vec<bool>> = FxHashMap::default();
 
@@ -602,8 +602,8 @@ pub(super) fn latest_starts(table: &PlacementTable, num_parts: usize) -> Vec<Opt
     latest
 }
 
-/// Indexed view of placement feasibility. Composition uses the frontier directly, without paying
-/// to collect and sort the positions for this interface.
+/// Indexed view of placement feasibility. Composition uses the frontier directly, without paying to
+/// collect and sort the positions for this interface.
 #[derive(Clone, Debug)]
 pub struct Reachability {
     positions: Vec<Position>,
@@ -977,8 +977,8 @@ fn usable_occurrences(
     // For composition, only the earliest interior occurrence at or after each entry matters. Find
     // it directly instead of enumerating every occurrence: shapes are mostly long static banners,
     // and scanning their characters one by one was a large part of placement's cost. The finder
-    // uses a linear-time substring search; advancing by one character on a boundary match
-    // preserves overlapping matches.
+    // uses a linear-time substring search; advancing by one character on a boundary match preserves
+    // overlapping matches.
     for &entry in std::iter::once(&0).chain(entries.iter()) {
         let entry_byte: usize = if entry == 0 {
             0

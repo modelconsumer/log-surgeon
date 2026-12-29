@@ -12,8 +12,8 @@ use log_surgeon::spec;
 
 const LOG_SHAPES: &[&str] = include!("../log_shapes.rs");
 
-/// Literal attribution belongs to the composition. Rendering may discard guaranteed predicates,
-/// but must keep the ordinal of every variable that remains.
+/// Literal attribution belongs to the composition. Rendering may discard guaranteed predicates, but
+/// must keep the ordinal of every variable that remains.
 #[test]
 fn composition_preserves_runs_and_rendering_preserves_positions() {
     let spec: String = std::fs::read_to_string("spec3.cached.txt").unwrap();

@@ -435,8 +435,8 @@ fn one_guaranteed_completion_covers_all_offsets_and_parts() {
         interpretations_of(&spec, "xx%word%xx", "*x*")
     );
     assert!(!composes(&spec, "aaa", "*aa*aa*"));
-    // Without a guaranteed tail, the earliest finish wins. There is still only one offset,
-    // even with overlapping occurrences and an earlier run sharing the static part.
+    // Without a guaranteed tail, the earliest finish wins. There is still only one offset, even
+    // with overlapping occurrences and an earlier run sharing the static part.
     assert_eq!(
         vec!["'a*aa*' <word=*b*>"],
         interpretations_of(&spec, "aaaa %word%", "*a*aa*b*")
@@ -502,9 +502,9 @@ fn a_guaranteed_occurrence_cannot_be_reused() {
 #[test]
 fn an_earlier_alternative_must_use_the_extra_room() {
     let spec = spec_with_rules(&[("x", "[ab]+"), ("y", "a|ba")]);
-    // If `b` starts in the last variable, use the guaranteed `a` instead of constraining the
-    // first variable. If `b` starts in the witness variable itself, the reservation matters:
-    // `ba` cannot satisfy `*a*b*` on its own, but can supply `b` after an earlier `a`.
+    // If `b` starts in the last variable, use the guaranteed `a` instead of constraining the first
+    // variable. If `b` starts in the witness variable itself, the reservation matters: `ba` cannot
+    // satisfy `*a*b*` on its own, but can supply `b` after an earlier `a`.
     let (_, fixed) = composed_for(&spec, "%x% a %x%", "*a*b*");
     assert_eq!(vec!["0:<x=a,b>", "1:'a' 2:<x=b>"], rendered(&fixed));
     let (_, rule) = composed_for(&spec, "%x% %y% %x%", "*a*b*");

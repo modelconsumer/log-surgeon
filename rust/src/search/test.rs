@@ -23,8 +23,8 @@ fn placement_caps_do_not_hide_whole_table_matches() {
         fixed: "ab+"
         "#
     };
-    // Hit both the placement count cap and the unpinned split cap. A failed proof on either
-    // large shape could send the engine into its path timeout.
+    // Hit both the placement count cap and the unpinned split cap. A failed proof on either large
+    // shape could send the engine into its path timeout.
     for (shape, text) in [
         (format!("{}abab", "%x% ".repeat(2050)), "*a*b*ab"),
         (format!("{}%fixed%", "%x% ".repeat(2050)), "*ab*"),
@@ -363,8 +363,8 @@ fn dedup_covered_matches_comparing_every_pair() {
         usize::try_from(state % u64::try_from(bound).unwrap()).unwrap()
     };
 
-    // Values in canonical form (no adjacent wildcards), so equal languages are equal values and
-    // the uncovered interpretations are a unique set.
+    // Values in canonical form (no adjacent wildcards), so equal languages are equal values and the
+    // uncovered interpretations are a unique set.
     let values: Vec<Vec<SymbolicChar>> =
         Vec::from_iter(all_values(&['a', 'b'], 3).into_iter().filter(|value| {
             !value

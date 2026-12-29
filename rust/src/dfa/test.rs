@@ -51,8 +51,8 @@ fn copy(destination: usize, source: usize) -> RegisterOperation {
     }
 }
 
-/// A chain is not a cycle: each copy must read its source before the copy overwriting that
-/// source runs.
+/// A chain is not a cycle: each copy must read its source before the copy overwriting that source
+/// runs.
 #[test]
 fn topological_sort_orders_copy_chains() {
     let sorted = Tdfa::topological_sort(vec![copy(2, 3), copy(1, 2)]);

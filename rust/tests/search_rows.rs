@@ -1,5 +1,5 @@
-//! Check the rows selected by `search_by_log_shapes`, independently of how the query is split.
-//! A predicate guaranteed by a variable's language can disappear without changing any legal row.
+//! Check the rows selected by `search_by_log_shapes`, independently of how the query is split. A
+//! predicate guaranteed by a variable's language can disappear without changing any legal row.
 
 use log_surgeon::parsing_spec::ParsingSpec;
 use log_surgeon::search::Interpretation;

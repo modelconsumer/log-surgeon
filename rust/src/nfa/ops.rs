@@ -113,9 +113,9 @@ impl Tnfa {
     /// actually has no outgoing transitions, needs to be handled separately, i.e. as
     /// `(a, u) -> (a, v)`.
     ///
-    /// The returned intersection maintains this representation, including its begin state when
-    /// both operands accept immediately, so the result can be intersected again without losing the
-    /// empty string.
+    /// The returned intersection maintains this representation, including its begin state when both
+    /// operands accept immediately, so the result can be intersected again without losing the empty
+    /// string.
     ///
     /// When `FOR_SEARCH` set, non-literal interval transitions from `other`, i.e. those
     /// corresponding to a wildcard in the search, remain "maximal", in order to differentiate
@@ -229,9 +229,8 @@ impl Tnfa {
                         intersection[state].transitions = Transitions::Interval(combined);
                         continue;
                     }
-                    // `other` is taking a non-consuming step. Its tags belong to `other`
-                    // and have no meaning in the intersection, so treat a tagged transition
-                    // as spontaneous.
+                    // `other` is taking a non-consuming step. Its tags belong to `other` and have
+                    // no meaning in the intersection, so treat a tagged transition as spontaneous.
                     let targets2: &[NfaIdx] = match transitions2 {
                         Transitions::Spontaneous(targets2) => targets2,
                         Transitions::Tagged { target, .. } => std::slice::from_ref(target),

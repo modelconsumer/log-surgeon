@@ -20,6 +20,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     // Try to format the generated CXX bindings; ignore errors so it doesn't choke the build.
+    //
     // let _: Result<_, _> = Command::new("task")
     // 	.arg("--force")
     // 	.arg("lint:fix-cpp-format-log-surgeon")

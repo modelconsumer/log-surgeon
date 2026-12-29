@@ -79,15 +79,15 @@ pub struct Variable {
     /// may occur in several places of one rule (`%foo.bar%` with `(?<bar>[a-z]+)|(?<bar>[0-9]+)`).
     ///
     /// Feasibility is decided over *all* of them -- [`Self::charset`] is their union,
-    /// [`Self::can_match_empty`] their disjunction, and rule matching goes through
-    /// the cached rule automata. A guarantee must hold across all rows. Rendering takes the name
-    /// from the **first** only. Every row shares one `fully_qualified_name` (the shape's name, by
-    /// construction), so the reported [`crate::search::LeafQuery`] is the same whichever is picked.
-    /// Only the [`CaptureRef`] differs, and interpretations do not carry it; a consumer needing to
-    /// know *which* alternative accepted a value cannot get it from the decomposer, whereas the
-    /// engine's path does record the rule it traversed. Whether ambiguous names should instead be
-    /// rejected, or reported once per accepting alternative, is undecided; see `REVIEW-deferred.md`
-    /// (item 2) if still present.
+    /// [`Self::can_match_empty`] their disjunction, and rule matching goes through the cached rule
+    /// automata. A guarantee must hold across all rows. Rendering takes the name from the **first**
+    /// only. Every row shares one `fully_qualified_name` (the shape's name, by construction), so
+    /// the reported [`crate::search::LeafQuery`] is the same whichever is picked. Only the
+    /// [`CaptureRef`] differs, and interpretations do not carry it; a consumer needing to know
+    /// *which* alternative accepted a value cannot get it from the decomposer, whereas the engine's
+    /// path does record the rule it traversed. Whether ambiguous names should instead be rejected,
+    /// or reported once per accepting alternative, is undecided; see `REVIEW-deferred.md` (item 2)
+    /// if still present.
     pub alternatives: Vec<ResolvedCapture>,
     /// Whether some alternative can match the empty string.
     ///
