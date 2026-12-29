@@ -28,7 +28,7 @@ struct LeafQuery;
 /// Newtype wrapper around a `usize` index.
 struct NfaIdx;
 
-/// A parser is almost stateless aside from:
+/// A parser returns parsed [`LogEvent`]s until the end of input. It is almost stateless aside from:
 ///
 /// - An owned copy of the substring of the input text for the "current" (most recently returned)
 ///     log event.
@@ -39,7 +39,6 @@ struct NfaIdx;
 /// - Whether a separating `header` has been seen (header mode vs newline mode).
 /// - The lexer's pending match, i.e. the header of the next log event.
 /// - (Optional/implementation detail) [`TdfaExecution`] cache.
-///
 struct Parser;
 
 /// A `ParsingSpec` is conceptually a list of rules and a set of delimiter characters.
@@ -49,6 +48,7 @@ struct Parser;
 ///
 struct ParsingSpec;
 
+/// Used to construct a [`ParsingSpec`].
 struct ParsingSpecBuilder;
 
 /// Index in the parsing specification, offset by/starting at 1. `Option<RuleIdx>` is ABI equivalent
@@ -84,6 +84,7 @@ struct UncheckedCArray {
     }
 };
 
+/// Raw pointer fields for FFI access.
 struct MatchFfiPointers {
     Match const* parent;
     UncheckedCArray<char> lexeme;
@@ -142,6 +143,7 @@ struct Match {
     }
 };
 
+/// A parsed log event, referencing owned data in the returning parser.
 struct LogEvent {
     /// Strictly speaking, this field is redundant; however, the spec is needed to get info about
     /// the rules, and is included here for convenience.

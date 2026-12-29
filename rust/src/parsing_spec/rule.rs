@@ -53,6 +53,7 @@ pub struct ResolvedCapture {
     pub fully_qualified_name: Arc<str>,
 }
 
+/// A root (top-level) rule in a [`ParsingSpec`].
 #[derive(Debug, Clone)]
 pub struct RootRule {
     pub idx: RuleIdx,

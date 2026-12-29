@@ -7,6 +7,8 @@ pub use pattern_parsing::RegexPlaceholderLookup;
 
 use crate::utils::Escaped;
 
+/// A (parsed) top-level regex; i.e. possibly anchored (with respect to being preceded or followed by
+/// delimiter characters).
 #[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
 pub struct AnchoredRegex {
     pub anchor_before: bool,
@@ -38,6 +40,7 @@ impl AnchoredRegex {
     }
 }
 
+/// Hiearachal/"AST" regex representation.
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum Regex {
@@ -332,6 +335,7 @@ impl TryFrom<String> for Regex {
     }
 }
 
+/// Metadata for a regex capture, e.g. `(?<name>pattern_for_item)`.
 #[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct Capture {
     pub name: Arc<str>,
@@ -391,9 +395,12 @@ impl CaptureInfo {
 
 // These fields are not currently explicitly used, but are relevant in the `Debug` implementation
 // and would be needed to provide better (more specific) error messages in the future.
+/// General [`Regex`] error type.
 #[derive(Debug)]
 pub struct RegexError {
+    /// Only relevant for parsing/syntax errors; see [`RegexErrorKind`].
     pub consumed: String,
+    /// Only relevant for parsing/syntax errors; see [`RegexErrorKind`].
     pub remaining: String,
     pub kind: RegexErrorKind,
 }

@@ -12,6 +12,13 @@ use crate::parsing_spec::RootRule;
 use crate::parsing_spec::RuleIdx;
 use crate::utils::utf8::Utf8Chars;
 
+/// Conceptually, the lexer is responsible for finding and returning the next rule match.
+/// Disambiguation has the following priority (highest to lowest):
+///
+/// 1. The rule match with the earliest ("leftmost") starting position.
+/// 2. Among matches with the same starting position, the match with the longest length.
+/// 3. Among matches with the same starting position and length, the rule defined first in the
+///    parsing spec.
 #[derive(Debug, Clone)]
 pub struct Lexer {
     /// Strictly speaking, this field is unnecessary; `Parser` already has the spec and could pass
@@ -311,6 +318,10 @@ impl Lexer {
     }
 }
 
+/// Conceptually, the lexer just needs to return something like `Option<Variable>` (where any text
+/// inbetween variables is static text), but as an implementation detail, it is helpful to return
+/// `Variable` and `StaticText` separately. Furthermore, `Newline` must be handled carefully as a
+/// log event separator. `EndOfInput` functions like `Option::None`.
 #[derive(Debug, Eq, PartialEq)]
 pub enum Token<'spec, 'input> {
     Variable {

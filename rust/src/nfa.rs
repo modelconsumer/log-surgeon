@@ -20,6 +20,10 @@ use crate::interval_tree::IntervalTree;
 use crate::parsing_spec::EncodingIdx;
 use crate::parsing_spec::RuleIdx;
 
+/// A tagged nondeterministic finite automata; a state machine where states may have 1 or more
+/// "spontaneous" transitions. In other words, simulating a TNFA on input means there may be more
+/// than 1 active state at any step. "Nondeterministic" refers to this ambiguity; in practice, an
+/// external policy governs disambiguation.
 #[derive(Debug, Clone)]
 pub struct Tnfa {
     pub states: Vec<NfaState>,

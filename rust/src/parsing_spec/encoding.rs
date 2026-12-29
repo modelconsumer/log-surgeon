@@ -15,6 +15,11 @@ impl From<NonZero<u16>> for EncodingIdx {
     }
 }
 
+/// An encoding recognized by the layer above Log Surgeon.
+///
+/// A leaf [`Match`](crate::log_event::Match) is further split on the first encoding pattern match
+/// (if any). Encodings are assumed to be fixed (aside from breaking version changes) and should
+/// always be added to the [`ParsingSpec`] by the layer above in the same order.
 #[derive(Debug, Clone)]
 pub struct Encoding {
     pub idx: EncodingIdx,

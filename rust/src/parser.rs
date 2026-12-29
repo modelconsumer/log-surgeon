@@ -18,7 +18,7 @@ use crate::parsing_spec::ParsingSpec;
 use crate::parsing_spec::RuleIdx;
 use crate::parsing_spec::RuleInfo;
 
-/// A parser is almost stateless aside from:
+/// A parser returns parsed [`LogEvent`]s until the end of input. It is almost stateless aside from:
 ///
 /// - An owned copy of the substring of the input text for the "current" (most recently returned)
 ///     log event.
@@ -29,7 +29,6 @@ use crate::parsing_spec::RuleInfo;
 /// - Whether a separating `header` has been seen (header mode vs newline mode).
 /// - The lexer's pending match, i.e. the header of the next log event.
 /// - (Optional/implementation detail) [`TdfaExecution`] cache.
-///
 #[derive(Debug, Clone)]
 pub struct Parser {
     /// We hold an `Arc<ParsingSpec>` since it may be convenient for others to clone/"hold an owned

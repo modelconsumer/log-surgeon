@@ -8,6 +8,7 @@ use crate::ffi::UncheckedCArray;
 use crate::parsing_spec::ParsingSpec;
 use crate::parsing_spec::RuleIdx;
 
+/// A parsed log event, referencing owned data in the returning parser.
 #[derive(Clone, Eq, PartialEq)]
 #[repr(C)]
 pub struct LogEvent<'parser> {
@@ -184,6 +185,7 @@ impl std::fmt::Display for Match {
     }
 }
 
+/// Raw pointer fields for FFI access.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 #[repr(C)]
 pub struct MatchFfiPointers {

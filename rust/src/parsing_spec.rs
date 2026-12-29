@@ -47,6 +47,7 @@ pub static BLANK: ParsingSpec = ParsingSpec {
     rule_nfas: Memo::new(),
 };
 
+/// General error type for [`ParsingSpec`] errors.
 #[derive(Debug)]
 pub enum ParsingSpecError {
     Regex(RegexError),
@@ -61,6 +62,7 @@ impl From<RegexError> for ParsingSpecError {
     }
 }
 
+/// Used to construct a [`ParsingSpec`].
 #[derive(Debug, Clone)]
 pub struct ParsingSpecBuilder {
     rules_by_priority: BTreeMap<i32, Vec<(Arc<str>, AnchoredRegex)>>,
@@ -215,7 +217,7 @@ impl ParsingSpecBuilder {
     }
 
     /// Adds an encoding pattern to the Parsing Specification. Encodings are assumed to be fixed and
-    /// always added in the same order.
+    /// always added in the same order. See [`Encoding`] for more details.
     ///
     /// # Errors
     ///
@@ -482,17 +484,6 @@ impl ParsingSpec {
         &self.shape_models
     }
 
-    /// The NFAs of the rule rows named `name`, built once per spec and reused by search
-    /// decomposition's rule-fit checks.
-    pub(crate) fn rule_nfas_for_name(&self, name: &str) -> Arc<Vec<Tnfa>> {
-        self.rule_nfas.get_or_insert_with(name, || {
-            let rows: Vec<(&RuleInfo, &Regex)> = self.rules_for_name(name);
-            Arc::new(Vec::from_iter(rows.into_iter().map(|(info, regex)| {
-                Tnfa::for_single_rule(info.root_idx, regex, &[])
-            })))
-        })
-    }
-
     /// Create a new [`Parser`] that shares this spec.
     ///
     /// Parsers are cheap to create once the spec and its DFA have been built, and each caller owns
@@ -645,6 +636,17 @@ impl ParsingSpec {
 
         sequence
     }
+
+    /// The NFAs of the rule rows named `name`, built once per spec and reused by search
+    /// decomposition's rule-fit checks.
+    pub(crate) fn rule_nfas_for_name(&self, name: &str) -> Arc<Vec<Tnfa>> {
+        self.rule_nfas.get_or_insert_with(name, || {
+            let rows: Vec<(&RuleInfo, &Regex)> = self.rules_for_name(name);
+            Arc::new(Vec::from_iter(rows.into_iter().map(|(info, regex)| {
+                Tnfa::for_single_rule(info.root_idx, regex, &[])
+            })))
+        })
+    }
 }
 
 impl ParsingSpec {
@@ -698,6 +700,8 @@ impl std::ops::Index<EncodingIdx> for ParsingSpec {
     }
 }
 
+/// A "fragment" of a log shape; a log shape is a sequence of (static) text and rule
+/// references/placeholders.
 #[derive(Debug, Clone, Eq, Ord, PartialEq, PartialOrd)]
 pub enum LogShapeFragment {
     Text(String),

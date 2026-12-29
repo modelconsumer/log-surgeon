@@ -37,6 +37,7 @@ use crate::parsing_spec::RuleIdx;
 use crate::parsing_spec::RuleInfo;
 use crate::regex::Regex;
 
+/// Tagged deterministic finite automata constructed from a [`Tnfa`].
 #[derive(Debug, Clone)]
 pub struct Tdfa {
     states: Vec<DfaState>,
@@ -962,6 +963,7 @@ impl TdfaExecution {
     }
 }
 
+/// A match for a root rule.
 #[derive(Debug)]
 pub struct MatchedRule<'input> {
     pub rule_idx: RuleIdx,
@@ -969,6 +971,7 @@ pub struct MatchedRule<'input> {
     pub lexeme: &'input str,
 }
 
+/// A match for a sub-rules (i.e. captures in a root rule's regex pattern).
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct MatchedCapture {
     pub rule_idx: RuleIdx,
