@@ -18,8 +18,8 @@ pub struct FlattenedDfa {
     /// Encoded values: target state index in the low bits, plus [`ACCEPTING_BIT`] if the target
     /// state is accepting.
     ///
-    /// `0`, normally indexing to the start state, means "no transition", since by construction
-    /// there are no transitions to the start state.
+    /// `0` means "no transition". [`Tdfa::for_rules`] creates no transitions to the initial state,
+    /// and [`Tdfa::canonicalize`] preserves that invariant.
     ///
     /// It would make more sense to store these as `Vec<[u16; 0x80]>`, but Serde chokes on arrays...
     /// <https://github.com/serde-rs/serde/issues/1937>.
@@ -506,11 +506,13 @@ impl LeftmostScratch {
 }
 
 impl Tdfa {
+    /// # Panics
+    ///
     /// Panics if the number of states is greater than [`STATE_MASK`] (`2 ** 15` as of 2026-10-06,
-    /// i.e. approximately 32k states).
+    /// i.e. approximately 32k states), or if any transition targets state `0`.
     pub fn flatten(&self) -> FlattenedDfa {
         assert!(
-            self.states.len() <= usize::from(STATE_MASK),
+            self.states.len() <= usize::from(STATE_MASK) + 1,
             "too many DFA states to encode"
         );
 

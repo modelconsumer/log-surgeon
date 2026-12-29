@@ -516,6 +516,23 @@ fn assert_leftmost_everywhere(spec: &crate::parsing_spec::ParsingSpec, input: &s
 }
 
 #[test]
+fn minimization_keeps_the_initial_state_separate() {
+    // After `a` or U+00E9, `.` has the same effect as the initial lookbehind transition. Merging
+    // those states would encode a valid first step as a missing transition in both tables.
+    let spec = spec_of(r#"r: "([a\u{e9}].)*c""#);
+    let dfa = &spec.combined_dfa;
+    let lookbehind = u32::from('\n');
+    assert_eq!(dfa.initial_bytes(lookbehind), b"ac\xc3");
+
+    let input = "ax\u{e9}yc";
+    assert_eq!(
+        dfa.execute(input.as_bytes(), lookbehind).unwrap().lexeme,
+        input
+    );
+    assert_leftmost_everywhere(&spec, input);
+}
+
+#[test]
 fn leftmost_basic_cases() {
     let spec: crate::parsing_spec::ParsingSpec = spec_of(
         r#"

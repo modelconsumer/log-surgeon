@@ -710,7 +710,12 @@ impl Tdfa {
 }
 
 impl Tdfa {
-    /// Compute the canonical (minimal) DFA.
+    /// Minimize the DFA while keeping the initial state separate.
+    ///
+    /// The result is not necessarily strictly minimal. [`Tdfa::for_rules`] produces a DFA with no
+    /// transitions to state 0. Keeping it in a singleton partition preserves that property even when
+    /// another state has equivalent behavior. [`Tdfa::flatten`] relies on it to reserve zero for
+    /// missing transitions.
     ///
     /// This should not be used with a TDFA (DFA with tagged transitions).
     ///
@@ -812,7 +817,8 @@ impl Tdfa {
 
         let mut by_accepting: BTreeMap<Option<(RuleIdx, Option<EncodingIdx>)>, Vec<usize>> =
             BTreeMap::new();
-        for (i, state) in self.states.iter().enumerate() {
+        // Seed state 0 separately so refinement cannot merge it with a transition target.
+        for (i, state) in self.states.iter().enumerate().skip(1) {
             by_accepting
                 .entry(state.accepting_rule)
                 .or_insert_with(Vec::new)
@@ -828,7 +834,7 @@ impl Tdfa {
         let mut position: Vec<usize> = vec![0; self.states.len()];
         let mut partition_for_state: Vec<usize> = vec![0; self.states.len()];
 
-        for initial_partition in by_accepting.into_values() {
+        for initial_partition in std::iter::once(vec![0]).chain(by_accepting.into_values()) {
             let p: usize = starts.len();
             starts.push(members.len());
             for state in initial_partition.into_iter() {
@@ -911,14 +917,11 @@ impl Tdfa {
             }
         }
 
-        let mut partitions: Vec<Vec<usize>> = Vec::from_iter(
+        // The first partition is still [0]: refinement only appends new partitions and cannot
+        // split a singleton.
+        Vec::from_iter(
             (0..starts.len()).map(|p| Vec::from_iter(members[starts[p]..ends[p]].iter().copied())),
-        );
-
-        // Entry should be first.
-        partitions.swap(0, partition_for_state[0]);
-
-        partitions
+        )
     }
 }
 
