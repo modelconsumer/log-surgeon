@@ -502,6 +502,50 @@ struct RenderedPart<'a> {
     pieces: &'a [PieceRef],
 }
 
+/// Placement indices, not copies: rendering still needs the original attribution and offsets.
+struct Guarantees {
+    /// For each run, placements that require no constraints given their entire reserved span.
+    choices: Vec<Vec<usize>>,
+    /// One choice per run of the longest guaranteed suffix, in query order.
+    suffix: Vec<usize>,
+}
+
+impl Guarantees {
+    fn compute(
+        spec: &ParsingSpec,
+        model: &ShapeModel,
+        table: &PlacementTable,
+        query: &Query<'_>,
+        fits: &RunFitCache,
+    ) -> Self {
+        let mut choices = Vec::with_capacity(query.runs.len());
+        let mut suffix = Vec::new();
+        let mut limit = Some((model.parts.len(), 0));
+        for (run, row) in std::iter::zip(&query.runs, &table.placements).rev() {
+            let guaranteed = Vec::from_iter(row.iter().enumerate().filter_map(|(i, placement)| {
+                placement.is_guaranteed(spec, model, run, fits).then_some(i)
+            }));
+            // As with ordinary reachability, the latest start leaves the most room for the
+            // preceding runs. Use reserved ends here: successive proofs must be independent.
+            if let Some(end) = limit {
+                let witness = guaranteed
+                    .iter()
+                    .copied()
+                    .filter(|&i| row[i].reserved_end() <= end)
+                    .max_by_key(|&i| row[i].start());
+                limit = witness.map(|i| {
+                    suffix.push(i);
+                    row[i].start()
+                });
+            }
+            choices.push(guaranteed);
+        }
+        choices.reverse();
+        suffix.reverse();
+        Self { choices, suffix }
+    }
+}
+
 /// Drops the padding wildcards of a rule capture's `value` that the rule cannot use.
 ///
 /// Rendering pads a capture wherever the *query* permits (see [`symbolic_value_of`]), so `*INFO*`
@@ -647,50 +691,6 @@ fn symbolic_value_of(
     }
 
     value
-}
-
-/// Placement indices, not copies: rendering still needs the original attribution and offsets.
-struct Guarantees {
-    /// For each run, placements that require no constraints given their entire reserved span.
-    choices: Vec<Vec<usize>>,
-    /// One choice per run of the longest guaranteed suffix, in query order.
-    suffix: Vec<usize>,
-}
-
-impl Guarantees {
-    fn compute(
-        spec: &ParsingSpec,
-        model: &ShapeModel,
-        table: &PlacementTable,
-        query: &Query<'_>,
-        fits: &RunFitCache,
-    ) -> Self {
-        let mut choices = Vec::with_capacity(query.runs.len());
-        let mut suffix = Vec::new();
-        let mut limit = Some((model.parts.len(), 0));
-        for (run, row) in std::iter::zip(&query.runs, &table.placements).rev() {
-            let guaranteed = Vec::from_iter(row.iter().enumerate().filter_map(|(i, placement)| {
-                placement.is_guaranteed(spec, model, run, fits).then_some(i)
-            }));
-            // As with ordinary reachability, the latest start leaves the most room for the
-            // preceding runs. Use reserved ends here: successive proofs must be independent.
-            if let Some(end) = limit {
-                let witness = guaranteed
-                    .iter()
-                    .copied()
-                    .filter(|&i| row[i].reserved_end() <= end)
-                    .max_by_key(|&i| row[i].start());
-                limit = witness.map(|i| {
-                    suffix.push(i);
-                    row[i].start()
-                });
-            }
-            choices.push(guaranteed);
-        }
-        choices.reverse();
-        suffix.reverse();
-        Self { choices, suffix }
-    }
 }
 
 /// Returns `false` on budget exhaustion. Only surviving assignments cost a composition.

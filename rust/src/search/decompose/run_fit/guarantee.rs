@@ -13,7 +13,6 @@ use crate::search::decompose::Pinned;
 // visited pairs: an interval may fan out into many symbols, even when they all lead to the same
 // pair. Also charge each KMP fallback, since branching paths need not amortize their cost.
 pub(super) const MAX_PIECE_BYTES: usize = 4_096;
-const MAX_WORK: usize = 65_536;
 
 pub(super) fn prove(rules: &[Tnfa], piece: &str, pinned: Pinned) -> bool {
     if rules.is_empty() {
@@ -29,6 +28,9 @@ pub(super) fn prove(rules: &[Tnfa], piece: &str, pinned: Pinned) -> bool {
         .all(|rule| matcher.check(rule, &mut work).is_some())
 }
 
+const MAX_WORK: usize = 65_536;
+const MISMATCH: usize = usize::MAX;
+
 /// State `k` means the longest prefix of `piece` matching a suffix of the input has length `k`.
 /// With a pinned start only the entire input qualifies; a mismatch is then permanent. With a free
 /// end a complete match is permanent, so the walk can stop exploring that branch.
@@ -40,8 +42,6 @@ struct Matcher {
     /// Sorted for finding just the distinct literal symbols on a TNFA interval.
     alphabet: Vec<u32>,
 }
-
-const MISMATCH: usize = usize::MAX;
 
 impl Matcher {
     fn new(piece: &str, pinned: Pinned) -> Self {

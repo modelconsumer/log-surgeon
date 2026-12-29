@@ -86,16 +86,6 @@ pub enum Side {
     After,
 }
 
-/// A memoized answer for one `(name, query)` pair, on the same cache as [`matches_piece`].
-///
-/// The query string is the cache key: escaped literals and wildcard-bearing values cannot collide,
-/// because an escaped `\*` is never bare `*`.
-#[derive(Clone, Debug, Default)]
-struct SlackEntry {
-    before: Memo<Box<str>, bool>,
-    after: Memo<Box<str>, bool>,
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct RunFitCache {
     /// Keyed by rule name, then wrapped query. Nesting lets hits borrow both strings without
@@ -137,30 +127,6 @@ impl RunFitCache {
         pinned: Pinned,
     ) -> bool {
         self.get(spec, name, &pinned.wrap(piece))
-    }
-
-    /// Whether every value of every rule named `name` fits the literal `piece` as pinned.
-    ///
-    /// Only `true` is a proof. Unknown names and exhausted proof budgets yield `false` too.
-    #[must_use]
-    pub(crate) fn guarantees_piece(
-        &self,
-        spec: &ParsingSpec,
-        name: &str,
-        piece: &str,
-        pinned: Pinned,
-    ) -> bool {
-        // Bound even the allocation of the cache key for an oversized literal.
-        if name.is_empty() || piece.len() > guarantee::MAX_PIECE_BYTES {
-            return false;
-        }
-        let entries: Arc<Memo<Box<str>, bool>> = self
-            .guaranteed
-            .get_or_insert_with(name, || Arc::new(Memo::new()));
-        entries.get_or_insert_with(pinned.wrap(piece).as_str(), || {
-            let rules: Arc<Vec<Tnfa>> = spec.rule_nfas_for_name(name);
-            guarantee::prove(&rules, piece, pinned)
-        })
     }
 
     /// Whether some match of the rule(s) named `name` is `value` with at least one more character
@@ -239,6 +205,30 @@ impl RunFitCache {
         self.slack.clear();
     }
 
+    /// Whether every value of every rule named `name` fits the literal `piece` as pinned.
+    ///
+    /// Only `true` is a proof. Unknown names and exhausted proof budgets yield `false` too.
+    #[must_use]
+    pub(crate) fn guarantees_piece(
+        &self,
+        spec: &ParsingSpec,
+        name: &str,
+        piece: &str,
+        pinned: Pinned,
+    ) -> bool {
+        // Bound even the allocation of the cache key for an oversized literal.
+        if name.is_empty() || piece.len() > guarantee::MAX_PIECE_BYTES {
+            return false;
+        }
+        let entries: Arc<Memo<Box<str>, bool>> = self
+            .guaranteed
+            .get_or_insert_with(name, || Arc::new(Memo::new()));
+        entries.get_or_insert_with(pinned.wrap(piece).as_str(), || {
+            let rules: Arc<Vec<Tnfa>> = spec.rule_nfas_for_name(name);
+            guarantee::prove(&rules, piece, pinned)
+        })
+    }
+
     /// The memoized answer for `(name, query)`, computing on a miss.
     fn get(&self, spec: &ParsingSpec, name: &str, query: &str) -> bool {
         let entries: Arc<Memo<Box<str>, bool>> = self
@@ -262,4 +252,14 @@ impl RunFitCache {
                 .any(|rule_nfa| rule_nfa.intersect::<true>(&search_nfa).is_some())
         })
     }
+}
+
+/// A memoized answer for one `(name, query)` pair, on the same cache as [`matches_piece`].
+///
+/// The query string is the cache key: escaped literals and wildcard-bearing values cannot collide,
+/// because an escaped `\*` is never bare `*`.
+#[derive(Clone, Debug, Default)]
+struct SlackEntry {
+    before: Memo<Box<str>, bool>,
+    after: Memo<Box<str>, bool>,
 }

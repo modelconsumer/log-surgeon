@@ -2,6 +2,23 @@ use super::*;
 use crate::parsing_spec::ParsingSpecBuilder;
 use crate::search::SymbolicChar;
 
+const CONTAINS: Pinned = Pinned {
+    start: false,
+    end: false,
+};
+const PREFIX: Pinned = Pinned {
+    start: true,
+    end: false,
+};
+const SUFFIX: Pinned = Pinned {
+    start: false,
+    end: true,
+};
+const EXACT: Pinned = Pinned {
+    start: true,
+    end: true,
+};
+
 fn spec_with_rules(rules: &[(&str, &str)]) -> ParsingSpec {
     let mut builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
     for &(name, pattern) in rules.iter() {
@@ -283,23 +300,6 @@ fn slack_is_what_the_rule_can_emit_beside_the_value() {
     // An unknown rule keeps its padding.
     assert!(cache.has_slack(&spec, "missing", &literal("a"), Side::Before));
 }
-
-const CONTAINS: Pinned = Pinned {
-    start: false,
-    end: false,
-};
-const PREFIX: Pinned = Pinned {
-    start: true,
-    end: false,
-};
-const SUFFIX: Pinned = Pinned {
-    start: false,
-    end: true,
-};
-const EXACT: Pinned = Pinned {
-    start: true,
-    end: true,
-};
 
 #[test]
 fn guarantees_agree_with_every_value_of_finite_rules() {

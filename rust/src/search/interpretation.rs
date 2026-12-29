@@ -80,6 +80,31 @@ impl Interpretation {
         interpretations.sort();
     }
 
+    pub(super) fn invariants(&self) {
+        let mut last_was_static_text: bool = false;
+        for query in self.leaf_queries.iter() {
+            if query.is_static_text() {
+                assert!(!last_was_static_text);
+                last_was_static_text = true;
+            } else {
+                last_was_static_text = false;
+            }
+
+            // No value carries adjacent wildcards: `**` says exactly what `*` does, so the
+            // canonical output never has it. Nothing depends on this for correctness any more
+            // ([`LeafQuery::covers`] is exact containment, `**` included); it is asserted to keep
+            // every producer emitting one canonical form.
+            assert!(
+                !query
+                    .symbolic_value
+                    .windows(2)
+                    .any(|pair| pair.iter().all(SymbolicChar::is_wildcard)),
+                "adjacent wildcards in {:?}",
+                query.string_value
+            );
+        }
+    }
+
     /// Appends to `kept` the `candidates` that no other candidate covers.
     ///
     /// Builds the antichain in one pass per candidate: a candidate covered by a survivor is
@@ -128,31 +153,6 @@ impl Interpretation {
             literals.push(None);
         }
         literals
-    }
-
-    pub(super) fn invariants(&self) {
-        let mut last_was_static_text: bool = false;
-        for query in self.leaf_queries.iter() {
-            if query.is_static_text() {
-                assert!(!last_was_static_text);
-                last_was_static_text = true;
-            } else {
-                last_was_static_text = false;
-            }
-
-            // No value carries adjacent wildcards: `**` says exactly what `*` does, so the
-            // canonical output never has it. Nothing depends on this for correctness any more
-            // ([`LeafQuery::covers`] is exact containment, `**` included); it is asserted to keep
-            // every producer emitting one canonical form.
-            assert!(
-                !query
-                    .symbolic_value
-                    .windows(2)
-                    .any(|pair| pair.iter().all(SymbolicChar::is_wildcard)),
-                "adjacent wildcards in {:?}",
-                query.string_value
-            );
-        }
     }
 }
 

@@ -91,6 +91,12 @@ impl Placement {
         (self.end_part, offset)
     }
 
+    /// Whether this placement ends inside a rule, leaving no fixed position within the part.
+    #[must_use]
+    pub fn ends_in_rule(&self) -> bool {
+        self.pieces.last().is_some_and(|piece| piece.is_rule)
+    }
+
     /// First position guaranteed to be free after this placement. Unlike `next_available`, this
     /// reserves the rest of the final rule: we cannot tell where in its value the run ended.
     pub(super) fn reserved_end(&self) -> Position {
@@ -123,12 +129,6 @@ impl Placement {
                 };
                 fits.guarantees_piece(spec, name, &piece.text, pinned)
             })
-    }
-
-    /// Whether this placement ends inside a rule, leaving no fixed position within the part.
-    #[must_use]
-    pub fn ends_in_rule(&self) -> bool {
-        self.pieces.last().is_some_and(|piece| piece.is_rule)
     }
 
     /// A run produced wholly by one part.
@@ -502,6 +502,71 @@ impl PlacementTable {
     }
 }
 
+/// A position in the shape: a part, and a character offset within it.
+///
+/// Ordered lexicographically, which is exactly "no earlier in the shape than". The offset is what
+/// allows several runs to occupy one static part; it is always zero for a position inside a rule,
+/// where no fixed position exists.
+pub type Position = (usize, usize);
+
+/// Indexed view of placement feasibility. Composition uses the frontier directly, without paying to
+/// collect and sort the positions for this interface.
+#[derive(Clone, Debug)]
+pub struct Reachability {
+    positions: Vec<Position>,
+    latest: Vec<Option<Position>>,
+}
+
+impl Reachability {
+    #[must_use]
+    pub fn compute(table: &PlacementTable, num_parts: usize) -> Self {
+        let mut positions: Vec<Position> = vec![(0, 0), (num_parts, 0)];
+        for placement in table.placements.iter().flatten() {
+            positions.push(placement.start());
+            positions.push(placement.next_available());
+        }
+        positions.sort_unstable();
+        positions.dedup();
+
+        Self {
+            positions,
+            latest: latest_starts(table, num_parts),
+        }
+    }
+
+    /// Whether runs `run..` can all be placed without starting before `positions[position]`.
+    #[must_use]
+    pub fn is_reachable(&self, run: usize, position: usize) -> bool {
+        self.latest[run].is_some_and(|last| self.positions[position] <= last)
+    }
+
+    /// The sorted positions the DP ranges over; `position` indices refer into this.
+    #[must_use]
+    pub fn positions(&self) -> &[Position] {
+        &self.positions
+    }
+
+    /// The index of `position` in [`Self::positions`].
+    ///
+    /// Panics if absent, which would mean the DP disagrees with itself about the state space.
+    #[must_use]
+    pub fn index_of(&self, position: Position) -> usize {
+        self.positions
+            .binary_search(&position)
+            .expect("position was collected")
+    }
+}
+
+/// Whether the runs can be placed left to right without overlapping.
+///
+/// Answering this separately from *enumerating* the compositions means a shape can be rejected
+/// cheaply even when the number of compositions is large; see [`Reachability`].
+#[cfg(test)]
+#[must_use]
+pub fn can_compose(table: &PlacementTable, num_parts: usize) -> bool {
+    !table.is_impossible() && Reachability::compute(table, num_parts).is_reachable(0, 0)
+}
+
 /// A last chance to prove that *every* row matches after a placement cap. No partial table is
 /// consulted. Try only runs contained in one part: take the earliest available occurrence in fixed
 /// text, or reserve a whole variable if its language guarantees the run. Neither a missed straddle
@@ -567,20 +632,6 @@ pub(crate) fn guaranteed_match(
     true
 }
 
-/// Whether every character of `characters` is within `variable`'s conservative charset.
-fn characters_fit(variable: &crate::search::decompose::Variable, characters: &[char]) -> bool {
-    characters
-        .iter()
-        .all(|character| variable.charset.contains(*character))
-}
-
-/// A position in the shape: a part, and a character offset within it.
-///
-/// Ordered lexicographically, which is exactly "no earlier in the shape than". The offset is what
-/// allows several runs to occupy one static part; it is always zero for a position inside a rule,
-/// where no fixed position exists.
-pub type Position = (usize, usize);
-
 /// The latest position from which each suffix can be placed, or `None` for an impossible suffix.
 ///
 /// A placement available from a position is also available from any earlier one. So the reachable
@@ -602,64 +653,14 @@ pub(super) fn latest_starts(table: &PlacementTable, num_parts: usize) -> Vec<Opt
     latest
 }
 
-/// Indexed view of placement feasibility. Composition uses the frontier directly, without paying to
-/// collect and sort the positions for this interface.
-#[derive(Clone, Debug)]
-pub struct Reachability {
-    positions: Vec<Position>,
-    latest: Vec<Option<Position>>,
-}
-
-impl Reachability {
-    #[must_use]
-    pub fn compute(table: &PlacementTable, num_parts: usize) -> Self {
-        let mut positions: Vec<Position> = vec![(0, 0), (num_parts, 0)];
-        for placement in table.placements.iter().flatten() {
-            positions.push(placement.start());
-            positions.push(placement.next_available());
-        }
-        positions.sort_unstable();
-        positions.dedup();
-
-        Self {
-            positions,
-            latest: latest_starts(table, num_parts),
-        }
-    }
-
-    /// Whether runs `run..` can all be placed without starting before `positions[position]`.
-    #[must_use]
-    pub fn is_reachable(&self, run: usize, position: usize) -> bool {
-        self.latest[run].is_some_and(|last| self.positions[position] <= last)
-    }
-
-    /// The sorted positions the DP ranges over; `position` indices refer into this.
-    #[must_use]
-    pub fn positions(&self) -> &[Position] {
-        &self.positions
-    }
-
-    /// The index of `position` in [`Self::positions`].
-    ///
-    /// Panics if absent, which would mean the DP disagrees with itself about the state space.
-    #[must_use]
-    pub fn index_of(&self, position: Position) -> usize {
-        self.positions
-            .binary_search(&position)
-            .expect("position was collected")
+/// Character count of `text`, avoiding UTF-8 decoding for the ASCII shapes common in practice.
+pub(super) fn char_count(text: &str) -> usize {
+    if text.is_ascii() {
+        text.len()
+    } else {
+        text.chars().count()
     }
 }
-
-/// Whether the runs can be placed left to right without overlapping.
-///
-/// Answering this separately from *enumerating* the compositions means a shape can be rejected
-/// cheaply even when the number of compositions is large; see [`Reachability`].
-#[cfg(test)]
-#[must_use]
-pub fn can_compose(table: &PlacementTable, num_parts: usize) -> bool {
-    !table.is_impossible() && Reachability::compute(table, num_parts).is_reachable(0, 0)
-}
-
 /// Cap on placements recorded per run.
 ///
 /// A shape with many rule instances can offer very many placements for one run. Exceeding this
@@ -940,6 +941,13 @@ impl Straddle<'_> {
     }
 }
 
+/// Whether every character of `characters` is within `variable`'s conservative charset.
+fn characters_fit(variable: &crate::search::decompose::Variable, characters: &[char]) -> bool {
+    characters
+        .iter()
+        .all(|character| variable.charset.contains(*character))
+}
+
 /// The character offsets in `text` where a placement of `run` is worth recording.
 ///
 /// Enumerating *every* occurrence -- including overlapping ones, which `str::match_indices` skips
@@ -1011,13 +1019,4 @@ fn usable_occurrences(
     offsets.sort_unstable();
     offsets.dedup();
     offsets
-}
-
-/// Character count of `text`, avoiding UTF-8 decoding for the ASCII shapes common in practice.
-pub(super) fn char_count(text: &str) -> usize {
-    if text.is_ascii() {
-        text.len()
-    } else {
-        text.chars().count()
-    }
 }

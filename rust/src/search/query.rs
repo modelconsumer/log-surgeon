@@ -106,13 +106,6 @@ impl SymbolicChar {
         *self == Self::GlobStar
     }
 
-    pub(super) fn to_regex(&self) -> Regex {
-        match *self {
-            SymbolicChar::Literal(ch) => Regex::Literal(ch),
-            SymbolicChar::GlobStar => Regex::KleeneClosure(Box::new(Regex::AnyChar)),
-        }
-    }
-
     /// Appends this symbol as query text, escaping the characters the query language treats
     /// specially.
     pub(crate) fn push_query_string(self, out: &mut String) {
@@ -126,15 +119,13 @@ impl SymbolicChar {
             Self::GlobStar => out.push('*'),
         }
     }
-}
 
-/// Renders `symbolic_value` as query text, escaping literal `*` and `\`.
-pub(crate) fn render_query_string(symbolic_value: &[SymbolicChar]) -> String {
-    let mut out: String = String::with_capacity(symbolic_value.len());
-    for &symbol in symbolic_value.iter() {
-        symbol.push_query_string(&mut out);
+    pub(super) fn to_regex(&self) -> Regex {
+        match *self {
+            SymbolicChar::Literal(ch) => Regex::Literal(ch),
+            SymbolicChar::GlobStar => Regex::KleeneClosure(Box::new(Regex::AnyChar)),
+        }
     }
-    out
 }
 
 impl std::fmt::Debug for SymbolicChar {
@@ -155,4 +146,13 @@ impl std::fmt::Display for SymbolicChar {
             Self::GlobStar => fmt.write_str("*"),
         }
     }
+}
+
+/// Renders `symbolic_value` as query text, escaping literal `*` and `\`.
+pub(crate) fn render_query_string(symbolic_value: &[SymbolicChar]) -> String {
+    let mut out: String = String::with_capacity(symbolic_value.len());
+    for &symbol in symbolic_value.iter() {
+        symbol.push_query_string(&mut out);
+    }
+    out
 }
