@@ -322,6 +322,11 @@ impl Lexer {
 /// inbetween variables is static text), but as an implementation detail, it is helpful to return
 /// `Variable` and `StaticText` separately. Furthermore, `Newline` must be handled carefully as a
 /// log event separator. `EndOfInput` functions like `Option::None`.
+///
+/// # Type Parameters
+///
+/// * `'spec` - Lifetime of the [`RootRule`] borrowed from a [`ParsingSpec`].
+/// * `'input` - Lifetime of the input, borrowed by the `lexeme` substring.
 #[derive(Debug, Eq, PartialEq)]
 pub enum Token<'spec, 'input> {
     Variable {

@@ -493,6 +493,10 @@ enum Padding {
 }
 
 /// One shape part's contribution to a rendered interpretation.
+///
+/// # Type Parameters
+///
+/// * `'a` - Lifetime of the containing [`Composition`].
 struct RenderedPart<'a> {
     /// Index into [`ShapeModel::parts`].
     part: usize,

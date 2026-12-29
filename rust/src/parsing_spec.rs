@@ -174,9 +174,14 @@ impl ParsingSpecBuilder {
     ///
     /// # Errors
     ///
-    /// Returns [`ParsingSpecError::Regex`] if `regex` cannot be converted into a [`Regex`], or
-    /// [`ParsingSpecError::Placeholder`] if `name` is already defined. A duplicate does not modify
-    /// the builder.
+    /// ## Returned directly
+    ///
+    /// * [`ParsingSpecError::Placeholder`] if `name` is already defined. A duplicate does not
+    ///     modify the builder.
+    ///
+    /// ## Forwarded from calls
+    ///
+    /// * [`LikeRegex::try_into`]'s errors, as [`RegexError`].
     ///
     /// # Type Parameters
     ///
@@ -221,10 +226,16 @@ impl ParsingSpecBuilder {
     ///
     /// # Errors
     ///
-    /// Returns [`ParsingSpecError::Regex`] if `regex` cannot be converted into a [`Regex`],
-    /// [`ParsingSpecError::DuplicateEncoding`] if `name` is already defined, or
-    /// [`ParsingSpecError::EncodingWithCaptures`] if `regex` contains captures. An error does not
-    /// modify the builder.
+    /// ## Returned directly
+    ///
+    /// * [`ParsingSpecError::DuplicateEncoding`] if `name` is already defined.
+    /// * [`ParsingSpecError::EncodingWithCaptures`] if `regex` contains captures.
+    ///
+    /// An error does not modify the builder.
+    ///
+    /// ## Forwarded from calls
+    ///
+    /// * [`LikeRegex::try_into`]'s errors, as [`RegexError`].
     ///
     /// # Type Parameters
     ///

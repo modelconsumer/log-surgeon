@@ -964,6 +964,10 @@ impl TdfaExecution {
 }
 
 /// A match for a root rule.
+///
+/// # Type Parameters
+///
+/// * `'input` - Lifetime of the input, borrowed by the `lexeme` substring.
 #[derive(Debug)]
 pub struct MatchedRule<'input> {
     pub rule_idx: RuleIdx,

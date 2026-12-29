@@ -144,6 +144,10 @@ struct Match {
 };
 
 /// A parsed log event, referencing owned data in the returning parser.
+///
+/// # Type Parameters
+///
+/// * `'parser` - Lifetime of the [`ParsingSpec`] borrowed from a [`Parser`].
 struct LogEvent {
     /// Strictly speaking, this field is redundant; however, the spec is needed to get info about
     /// the rules, and is included here for convenience.

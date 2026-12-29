@@ -9,6 +9,10 @@ use crate::parsing_spec::ParsingSpec;
 use crate::parsing_spec::RuleIdx;
 
 /// A parsed log event, referencing owned data in the returning parser.
+///
+/// # Type Parameters
+///
+/// * `'parser` - Lifetime of the [`ParsingSpec`] borrowed from a [`Parser`].
 #[derive(Clone, Eq, PartialEq)]
 #[repr(C)]
 pub struct LogEvent<'parser> {
