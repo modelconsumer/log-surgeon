@@ -221,8 +221,9 @@ impl ParsingSpecBuilder {
         Ok(self)
     }
 
-    /// Adds an encoding pattern to the Parsing Specification. Encodings are assumed to be fixed and
-    /// always added in the same order. See [`Encoding`] for more details.
+    /// Adds an [`Encoding`] without invalidating the cached DFA. The DFA stores encoding indices,
+    /// so callers must supply the same names and patterns in the same order on every load. This is
+    /// not checked.
     ///
     /// # Errors
     ///
@@ -289,7 +290,6 @@ impl ParsingSpecBuilder {
             nfa,
         }));
 
-        self.maybe_cached_dfa = None;
         Ok(self)
     }
 

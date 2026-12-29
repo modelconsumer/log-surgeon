@@ -1,6 +1,6 @@
 //! Log Surgeon parses unstructured logs into structured [`LogEvent`](crate::log_event::LogEvent)s
-//! using a [`ParsingSpec`](crate::parsing_spec::ParsingSpec), and searches parsed logs by rule name
-//! or log shape.
+//! using a [`ParsingSpec`](crate::parsing_spec::ParsingSpec). Search interprets a query against the
+//! spec's rules or log shapes without scanning the log events themselves.
 //!
 //! The main APIs are:
 //!
@@ -47,50 +47,70 @@
 //! let definition: String = spec.to_parsing_spec_definition();
 //! let mut loaded_builder: ParsingSpecBuilder =
 //!     ParsingSpecBuilder::from_parsing_spec_definition(&definition).unwrap();
-//! // Encodings are not part of the definition file format, so add them again after loading.
+//! // The cached DFA stores encoding indices, not the encoding definitions. Restore the same
+//! // encodings in the same order before build() reuses the cached DFA.
 //! loaded_builder.add_encoding("int", r"[0-9]+").unwrap();
 //! let spec = Arc::new(loaded_builder.build());
 //!
-//! // Create a parser and process input into log events.
+//! // Each event borrows the parser. Finish reading it before advancing the byte cursor again.
+//! // Call parser.reset() before switching to a different input buffer.
 //! let mut parser = spec.create_parser();
 //! let input = "req-00ffab INFO hello\nevt-42 WARN world\n";
-//! let mut pos: usize = 0;
+//! let mut pos = 0;
+//! let mut shapes = Vec::new();
 //! while let Some(event) = parser.next_event(input, &mut pos) {
-//!     println!("event: {}", event.message.as_str());
-//!     for mat in event.all_matches.iter() {
+//!     let message = event.message.as_str();
+//!     // Both root_indices and leaf_indices index all_matches. Only replace leaves in a shape:
+//!     // the root event_id spans "evt-42", but its leaf event_id.number spans just "42".
+//!     let mut shape = String::new();
+//!     let mut end = 0;
+//!     for &i in event.leaf_indices.iter() {
+//!         let mat = &event.all_matches[i];
 //!         let rule = &event.spec[mat.rule_idx][mat.sub_rule_id];
-//!         let lexeme = &event.message[mat.range.start..mat.range.end];
+//!         let lexeme = &message[mat.range.start..mat.range.end];
 //!         let encoding = mat
 //!             .encoding_idx
-//!             .map(|idx| spec[EncodingIdx::from(idx)].name.as_str());
-//!         println!(
-//!             "  {} = {:?} (encoding = {:?})",
-//!             rule.fully_qualified_name,
-//!             lexeme,
-//!             encoding,
-//!         );
+//!             .map(|idx| event.spec[EncodingIdx::from(idx)].name.as_str());
+//!         if &*rule.fully_qualified_name == "event_id.number" {
+//!             assert_eq!((lexeme, encoding), ("42", Some("int")));
+//!         }
+//!         println!("{} = {lexeme:?} (encoding = {encoding:?})", rule.fully_qualified_name);
+//!
+//!         // Preserve static text between leaves, escaping literal percent signs.
+//!         shape.push_str(&message[end..mat.range.start].replace('%', "%%"));
+//!         shape.push_str(&format!("%{}%", rule.fully_qualified_name));
+//!         end = mat.range.end;
 //!     }
+//!     shape.push_str(&message[end..].replace('%', "%%"));
+//!     shapes.push(shape);
 //! }
+//! assert_eq!(pos, input.len());
+//! assert_eq!(shapes, [
+//!     "%request_id% %level% %word%\n",
+//!     "evt-%event_id.number% %level% %word%\n",
+//! ]);
 //!
-//! // Search by rule/capture name and by log shape using the same spec.
-//! let query: SearchString = SearchString::parse("*INFO*").unwrap();
-//! let by_name: Vec<Interpretation> = query.search_by_name(&spec, "level");
-//! let by_shapes: Vec<Vec<Interpretation>> = query.search_by_log_shapes(
-//!     &spec,
-//!     &[
-//!         "%request_id% %level% %word%",
-//!         "%event_id.number% %level% %word%",
-//!     ],
-//! );
-//! assert!(!by_name.is_empty());
-//! assert!(by_shapes.iter().all(|interpretations| !interpretations.is_empty()));
+//! // A name can refer to a root rule or a nested capture. Without wildcards the query must
+//! // match the whole value, so "42" matches the capture but not the full event ID.
+//! let number = SearchString::parse("42").unwrap();
+//! assert!(number.search_by_name(&spec, "event_id").is_empty());
+//! assert!(!number.search_by_name(&spec, "event_id.number").is_empty());
 //!
-//! // `search_by_name` also accepts non-leaf rule names such as `event_id`; log shapes must
-//! // reference leaf rules (for example, `%event_id.number%` rather than `%event_id%`).
-//! let number_query: SearchString = SearchString::parse("*42*").unwrap();
-//! let by_capture_name: Vec<Interpretation> =
-//!     number_query.search_by_name(&spec, "event_id.number");
-//! assert!(!by_capture_name.is_empty());
+//! // A trailing `*` allows any suffix. Results are in shape order, not a list of event hits.
+//! let query = SearchString::parse("evt-42 *").unwrap();
+//! let shape_refs = Vec::from_iter(shapes.iter().map(String::as_str));
+//! let results: Vec<Vec<Interpretation>> = query.search_by_log_shapes(&spec, &shape_refs);
+//! assert!(results[0].is_empty());
+//! assert!(!results[1].is_empty());
+//!
+//! // Interpretations are alternatives. Within one, apply all non-static predicates to the
+//! // corresponding leaf values in order. Omitted trailing leaves are unconstrained.
+//! for interpretation in &results[1] {
+//!     let mut predicates = interpretation.leaf_queries.iter().filter(|q| !q.is_static_text());
+//!     let first = predicates.next().unwrap();
+//!     assert_eq!(&*first.fully_qualified_name, "event_id.number");
+//!     assert_eq!(first.string_value, "42");
+//! }
 //! ```
 
 #[macro_use(trace, debug)]

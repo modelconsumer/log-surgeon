@@ -17,7 +17,27 @@ fn non_ascii_definition_round_trips() {
 }
 
 #[test]
-fn mutating_loaded_builder_invalidates_cached_dfa() {
+fn restoring_encodings_preserves_cached_dfa() {
+    let mut original = ParsingSpecBuilder::new();
+    original.add_encoding("word", "[a-z]+").unwrap();
+    original.add_encoding("int", "[0-9]+").unwrap();
+    original.add_rule("number", "^[0-9]+$").unwrap();
+    let definition = original.build().to_parsing_spec_definition();
+
+    let mut builder = ParsingSpecBuilder::from_parsing_spec_definition(&definition).unwrap();
+    builder.add_encoding("word", "[a-z]+").unwrap();
+    builder.add_encoding("int", "[0-9]+").unwrap();
+    assert!(builder.maybe_cached_dfa.is_some());
+
+    let spec = Arc::new(builder.build());
+    let mut parser = spec.create_parser();
+    let event = parser.next_event("42", &mut 0).unwrap();
+    let idx = EncodingIdx::from(event.all_matches[0].encoding_idx.unwrap());
+    assert_eq!(spec[idx].name, "int");
+}
+
+#[test]
+fn adding_rule_to_loaded_builder_invalidates_cached_dfa() {
     let mut original_builder: ParsingSpecBuilder = ParsingSpecBuilder::new();
     original_builder.add_rule("a", "^a$").unwrap();
     let definition: String = original_builder.build().to_parsing_spec_definition();

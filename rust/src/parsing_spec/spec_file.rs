@@ -97,9 +97,9 @@ impl ParsingSpecBuilder {
     ///
     /// Gotchas:
     ///
-    /// - The cache is never checked against the rules. Loading installs it after parsing the rules,
-    ///     and every subsequent builder mutation clears it, so a mutated builder determinizes from
-    ///     scratch rather than silently ignoring the change.
+    /// - The cache is not checked against the rules. Adding a rule or placeholder or setting the
+    ///     delimiters clears it. Adding encodings preserves it: restore the same encodings in the
+    ///     same order as when the cache was built.
     /// - Line parsing is lenient: anything after a rule's closing quote is ignored (e.g.
     ///     `foo: "a" junk` and `foo: "a""` are accepted as `foo: "a"`), and a repeated `delimiters`
     ///     line silently replaces the earlier one.
